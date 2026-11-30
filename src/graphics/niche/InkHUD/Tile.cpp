@@ -55,7 +55,7 @@ InkHUD::Tile::Tile(int16_t left, int16_t top, uint16_t width, uint16_t height)
 // The WindowManager multiplexes the applets to these tiles automatically
 void InkHUD::Tile::setRegion(uint8_t userTileCount, uint8_t tileIndex)
 {
-    uint16_t displayWidth = inkhud->width();
+    uint16_t displayWidth = inkhud->width() - (2 * inkhud->sideInset);
     uint16_t displayHeight = inkhud->height() - inkhud->bottomInset;
 
     bool landscape = displayWidth > displayHeight;
@@ -131,6 +131,7 @@ void InkHUD::Tile::setRegion(uint8_t userTileCount, uint8_t tileIndex)
         assert(0);
     }
 
+    left += inkhud->sideInset;
     assert(width > 0 && height > 0);
 }
 

@@ -656,14 +656,15 @@ void InkHUD::WindowManager::placeSystemTiles()
     const uint16_t batteryIconWidth = batteryIconHeight * 1.8;
     inkhud->getSystemApplet("BatteryIcon")
         ->getTile()
-        ->setRegion(inkhud->width() - batteryIconWidth - 1, // x
+        ->setRegion(inkhud->width() - inkhud->sideInset - batteryIconWidth - 1, // x
                     1,                                      // y
                     batteryIconWidth + 1,                   // width
                     batteryIconHeight + 2);                 // height
 
 #ifdef INKHUD_NAVBAR
     if (SystemApplet *nav = inkhud->getSystemApplet("NavBar"))
-        nav->getTile()->setRegion(0, inkhud->height() - NavBarApplet::HEIGHT, inkhud->width(), NavBarApplet::HEIGHT);
+        nav->getTile()->setRegion(inkhud->sideInset, inkhud->height() - NavBarApplet::HEIGHT, inkhud->width() - (2 * inkhud->sideInset),
+                                  NavBarApplet::HEIGHT);
 #endif
 
     if (inkhud->hasTouchEnabledProvider()) {

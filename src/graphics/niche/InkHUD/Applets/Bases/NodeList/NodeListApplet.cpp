@@ -369,9 +369,9 @@ void InkHUD::NodeListApplet::onRender(bool full)
         // Prepare to draw the next card
         cardTopY += cardH;
 
-        // Once we've run out of screen, stop drawing cards
+        // Stop once the next card wouldn't fit whole (a sliced card at the bottom reads badly)
         // Depending on tiles / rotation, this may be before we hit maxCards
-        if (cardTopY > height())
+        if (cardTopY + cardH > height())
             break;
     }
 

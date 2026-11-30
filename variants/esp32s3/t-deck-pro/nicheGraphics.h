@@ -37,6 +37,7 @@ void setupNicheGraphics()
     InkHUD::Applet::fontMedium = FREESANS_12PT_WIN1253;
     InkHUD::Applet::fontSmall = FREESANS_9PT_WIN1253;
     auto &settings = inkhud->persistence->settings;
+    inkhud->sideInset = 4; // The panel's outermost columns sit under the bezel
     // One full-screen panel: no split layouts (removes the "Layout" menu item)
     settings.userTiles.maxCount = 1;
     settings.userTiles.count = 1;

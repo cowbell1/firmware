@@ -147,14 +147,11 @@ bool InkHUD::NodesApplet::onTouchPoint(uint16_t x, uint16_t y, bool longPress)
 std::string InkHUD::NodesApplet::getHeaderText()
 {
     if (!query.empty())
-        return "Search: " + query + "_ (" + to_string(cards.size()) + ")";
-    std::string text = friendsOnly ? "Friends: " : "Nodes: ";
-    text += to_string(cards.size());
-    if (friendsOnly && cards.empty())
-        text += " - hold a node to add";
-    else if (!friendsOnly)
-        text += " - type to search";
-    return text;
+        return "Find: " + query + "_ (" + to_string(cards.size()) + ")";
+    // Kept short: the battery icon sits at the right end of the header
+    if (friendsOnly)
+        return cards.empty() ? "Friends: hold a node" : "Friends: " + to_string(cards.size());
+    return to_string(cards.size()) + " nodes - type to find";
 }
 
 #endif
