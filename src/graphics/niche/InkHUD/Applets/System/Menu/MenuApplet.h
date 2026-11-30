@@ -39,6 +39,7 @@ class MenuApplet : public SystemApplet, public concurrency::OSThread
     void onRender(bool full) override;
 
     void show(Tile *t); // Open the menu, onto a user tile
+    void showNodeActions(Tile *t, NodeNum node); // Open the menu on a node's actions (tapped in a node list)
     void setStartPage(MenuPage page);
 
   protected:
@@ -85,6 +86,12 @@ class MenuApplet : public SystemApplet, public concurrency::OSThread
     uint8_t selectedChannelIndex = 0;          // Currently selected LoRa channel (Node Config → Radio → Channel)
     bool channelPositionEnabled = false;
     bool gpsEnabled = false;
+    bool shareLocation = false; // Any channel sends our position
+    bool okToMqtt = false;
+    bool imperialUnits = false;
+    NodeNum actionNode = 0; // Node chosen from a list, for the NODE_* pages
+    NodeNum dmTarget = 0;
+    uint8_t showAppletAfterExit = 0; // 1-based user applet index to open when the menu closes (0 = none)   // Free text typed from NODE_ACTIONS goes straight to this node
 
     // Recents menu checkbox state (derived from settings.recentlyActiveSeconds)
     static constexpr uint8_t RECENTS_COUNT = 6;

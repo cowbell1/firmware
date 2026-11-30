@@ -2,6 +2,8 @@
 
 #include "./MenuApplet.h"
 
+#include "graphics/niche/InkHUD/Applets/User/Nodes/HardwareNames.h"
+
 #include "DisplayFormatters.h"
 #include "FSCommon.h"
 #include "GPS.h"
@@ -13,6 +15,7 @@
 #include "Router.h"
 #include "UptimeClock.h"
 #include "airtime.h"
+#include "gps/GeoCoord.h"
 #include "gps/RTC.h"
 #if !MESHTASTIC_EXCLUDE_MQTT
 #include "mqtt/MQTT.h"
@@ -295,6 +298,12 @@ void InkHUD::MenuApplet::onBackground()
     t->assignApplet(borrowedTileOwner); // Break our link with the tile, (and relink it with real owner, if it had one)
     borrowedTileOwner = nullptr;
 
+    if (showAppletAfterExit) {
+        const uint8_t i = showAppletAfterExit - 1;
+        showAppletAfterExit = 0;
+        inkhud->showApplet(i);
+    }
+
     // Need to force an update, as a polite request wouldn't be honored, seeing how we are now in the background
     // We're only updating here to upgrade from UNSPECIFIED to FAST, to ensure responsiveness when exiting menu
     inkhud->forceUpdate(EInk::UpdateTypes::FAST);
@@ -303,6 +312,14 @@ void InkHUD::MenuApplet::onBackground()
 // Open the menu
 // Parameter specifies which user-tile the menu will use
 // The user applet originally on this tile will be restored when the menu closes
+void InkHUD::MenuApplet::showNodeActions(Tile *t, NodeNum node)
+{
+    actionNode = node;
+    show(t);
+    showPage(MenuPage::NODE_ACTIONS);
+    requestUpdate(Drivers::EInk::UpdateTypes::FAST);
+}
+
 void InkHUD::MenuApplet::show(Tile *t)
 {
     // Remember who *really* owns this tile
@@ -785,6 +802,63 @@ void InkHUD::MenuApplet::execute(MenuItem item)
         }
         break;
     }
+
+    // Share my location: on = every channel in use sends our position (approximate, ~1.5 km);
+    // off = no channel sends it. Other nodes' positions still show either way.
+    case TOGGLE_SHARE_LOCATION: {
+        bool anyShared = false;
+        for (uint8_t i = 0; i < channels.getNumChannels(); i++) {
+            auto &ch = channels.getByIndex(i);
+            if (ch.role != meshtastic_Channel_Role_DISABLED && ch.settings.has_module_settings &&
+                ch.settings.module_settings.position_precision > 0)
+                anyShared = true;
+        }
+        for (uint8_t i = 0; i < channels.getNumChannels(); i++) {
+            auto &ch = channels.getByIndex(i);
+            if (ch.role == meshtastic_Channel_Role_DISABLED)
+                continue;
+            ch.settings.has_module_settings = true;
+            ch.settings.module_settings.position_precision = anyShared ? 0 : 13;
+        }
+        nodeDB->saveToDisk(SEGMENT_CHANNELS);
+        service->reloadConfig(SEGMENT_CHANNELS);
+        break;
+    }
+
+    // Node actions
+    case NODE_MESSAGE:
+        dmTarget = actionNode;
+        OSThread::enabled = false;
+        handleFreeText = true;
+        cm.freeTextItem.rawText.erase();
+        freeTextMode = true;
+        if (supportsFreeTextKeyboard(inkhud, settings))
+            inkhud->openKeyboard();
+        break;
+
+    case NODE_TOGGLE_FRIEND:
+        nodeDB->set_favorite(!nodeDB->isFavorite(actionNode), actionNode);
+        break;
+
+    case NODE_SHOW_MAP:
+        for (uint8_t i = 0; i < inkhud->userApplets.size(); i++) {
+            Applet *a = inkhud->userApplets.at(i);
+            if (a && a->name && strcmp(a->name, "Positions") == 0 && a->isActive())
+                showAppletAfterExit = i + 1; // Opened once the menu has closed
+        }
+        break;
+
+    // Let our messages be forwarded to MQTT (internet) by gateways that hear them
+    case TOGGLE_OK_TO_MQTT:
+        config.lora.config_ok_to_mqtt = !config.lora.config_ok_to_mqtt;
+        applyConfigReload(SEGMENT_CONFIG);
+        break;
+
+    // How many times our packets may be relayed: 1 ... 7
+    case CYCLE_HOP_LIMIT:
+        config.lora.hop_limit = (config.lora.hop_limit >= 7) ? 1 : config.lora.hop_limit + 1;
+        applyConfigReload(SEGMENT_CONFIG);
+        break;
 
     case TOGGLE_DISPLAY_UNITS:
         if (config.display.units == meshtastic_Config_DisplayConfig_DisplayUnits_IMPERIAL)
@@ -1424,6 +1498,24 @@ void InkHUD::MenuApplet::showPage(MenuPage page)
             items.push_back(MenuItem("Align Joystick", MenuAction::ALIGN_JOYSTICK, MenuPage::EXIT));
         if (inkhud->physicalKeyboard)
             items.push_back(MenuItem("Align Keyboard", MenuAction::ALIGN_KEYBOARD, MenuPage::EXIT));
+        // Quick mesh options
+        {
+            shareLocation = false;
+            for (uint8_t i = 0; i < channels.getNumChannels(); i++) {
+                auto &ch = channels.getByIndex(i);
+                if (ch.role != meshtastic_Channel_Role_DISABLED && ch.settings.has_module_settings &&
+                    ch.settings.module_settings.position_precision > 0)
+                    shareLocation = true;
+            }
+            items.push_back(MenuItem("Share My Location", MenuAction::TOGGLE_SHARE_LOCATION, MenuPage::OPTIONS, &shareLocation));
+            okToMqtt = config.lora.config_ok_to_mqtt;
+            items.push_back(MenuItem("Allow MQTT", MenuAction::TOGGLE_OK_TO_MQTT, MenuPage::OPTIONS, &okToMqtt));
+            nodeConfigLabels.reserve(4);
+            nodeConfigLabels.emplace_back("Hop Limit: " + std::to_string(config.lora.hop_limit ? config.lora.hop_limit : 3));
+            items.push_back(MenuItem(nodeConfigLabels.back().c_str(), MenuAction::CYCLE_HOP_LIMIT, MenuPage::OPTIONS));
+            imperialUnits = (config.display.units == meshtastic_Config_DisplayConfig_DisplayUnits_IMPERIAL);
+            items.push_back(MenuItem("Miles (not km)", MenuAction::TOGGLE_DISPLAY_UNITS, MenuPage::OPTIONS, &imperialUnits));
+        }
         items.push_back(MenuItem("Notifications", MenuAction::TOGGLE_NOTIFICATIONS, MenuPage::OPTIONS,
                                  &settings->optionalFeatures.notifications));
         items.push_back(MenuItem("Battery Icon", MenuAction::TOGGLE_BATTERY_ICON, MenuPage::OPTIONS,
@@ -2090,6 +2182,132 @@ void InkHUD::MenuApplet::showPage(MenuPage page)
         break;
 
     // Exit
+    case NODE_ACTIONS: {
+        previousPage = MenuPage::EXIT;
+        meshtastic_NodeInfoLite *node = nodeDB->getMeshNode(actionNode);
+        items.push_back(MenuItem("Close", MenuPage::EXIT));
+        if (!node) {
+            items.push_back(MenuItem::Header("Node not found"));
+            break;
+        }
+        std::string title = parseShortName(node);
+        if (nodeInfoLiteHasUser(node))
+            title += " - " + parse(node->long_name);
+        items.push_back(MenuItem::Header(title.c_str()));
+        items.push_back(MenuItem("Message", MenuAction::NODE_MESSAGE, MenuPage::NODE_ACTIONS));
+        items.push_back(MenuItem(nodeDB->isFavorite(actionNode) ? "Remove Friend" : "Add Friend", MenuAction::NODE_TOGGLE_FRIEND,
+                                 MenuPage::NODE_ACTIONS));
+        items.push_back(MenuItem("Track", MenuPage::NODE_TRACK));
+        items.push_back(MenuItem("Hardware Info", MenuPage::NODE_HARDWARE));
+        break;
+    }
+
+    case NODE_TRACK: {
+        previousPage = MenuPage::NODE_ACTIONS;
+        items.push_back(MenuItem("Back", previousPage));
+        meshtastic_NodeInfoLite *node = nodeDB->getMeshNode(actionNode);
+        const meshtastic_NodeInfoLite *us = nodeDB->getMeshNode(nodeDB->getNodeNum());
+        meshtastic_PositionLite theirs, ours;
+        if (!node || !nodeDB->hasValidPosition(node) || !nodeDB->copyNodePosition(actionNode, theirs)) {
+            items.push_back(MenuItem::Header("No position shared"));
+            items.push_back(MenuItem("Exit", MenuPage::EXIT));
+            break;
+        }
+        const double lat = theirs.latitude_i * 1e-7, lon = theirs.longitude_i * 1e-7;
+        if (us && nodeDB->hasValidPosition(us) && nodeDB->copyNodePosition(us->num, ours)) {
+            const double olat = ours.latitude_i * 1e-7, olon = ours.longitude_i * 1e-7;
+            float deg = GeoCoord::bearing(olat, olon, lat, lon) * 180.0f / (float)M_PI;
+            if (deg < 0)
+                deg += 360.0f;
+            static const char *const points[8] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+            const std::string dist = localizeDistance((uint32_t)GeoCoord::latLongToMeter(lat, lon, olat, olon));
+            items.push_back(MenuItem::Header((dist + " " + points[(((int)lroundf(deg)) + 22) / 45 % 8] + " (" +
+                                              std::to_string((int)lroundf(deg) % 360) + " deg)")
+                                                 .c_str()));
+        } else
+            items.push_back(MenuItem::Header("Your position unknown"));
+        char buf[48];
+        snprintf(buf, sizeof(buf), "%.5f%c %.5f%c", fabs(lat), lat >= 0 ? 'N' : 'S', fabs(lon), lon >= 0 ? 'E' : 'W');
+        items.push_back(MenuItem::Header(buf));
+        if (theirs.altitude != 0) {
+            const bool imperial = config.display.units == meshtastic_Config_DisplayConfig_DisplayUnits_IMPERIAL;
+            snprintf(buf, sizeof(buf), "Altitude: %ld %s", (long)(imperial ? lroundf(theirs.altitude * 3.28084f) : theirs.altitude),
+                     imperial ? "ft" : "m");
+            items.push_back(MenuItem::Header(buf));
+        }
+        const uint32_t now = getTime(), when = theirs.time ? theirs.time : node->last_heard;
+        if (when && now >= when) {
+            const uint32_t age = now - when;
+            if (age < 120)
+                snprintf(buf, sizeof(buf), "Updated just now");
+            else if (age < 7200)
+                snprintf(buf, sizeof(buf), "Updated %lu min ago", (unsigned long)(age / 60));
+            else if (age < 172800)
+                snprintf(buf, sizeof(buf), "Updated %lu hr ago", (unsigned long)(age / 3600));
+            else
+                snprintf(buf, sizeof(buf), "Updated %lu days ago", (unsigned long)(age / 86400));
+            items.push_back(MenuItem::Header(buf));
+        }
+        items.push_back(MenuItem("Refresh", MenuPage::NODE_TRACK));
+        items.push_back(MenuItem("Show on Map", MenuAction::NODE_SHOW_MAP, MenuPage::EXIT));
+        break;
+    }
+
+    case NODE_HARDWARE: {
+        previousPage = MenuPage::NODE_ACTIONS;
+        items.push_back(MenuItem("Back", previousPage));
+        meshtastic_NodeInfoLite *node = nodeDB->getMeshNode(actionNode);
+        if (!node) {
+            items.push_back(MenuItem::Header("Node not found"));
+            break;
+        }
+        char buf[48];
+        if (nodeInfoLiteHasUser(node)) {
+            const char *model = hardwareModelName(node->hw_model);
+            if (model)
+                snprintf(buf, sizeof(buf), "%s", model);
+            else
+                snprintf(buf, sizeof(buf), "Model #%u", (unsigned)node->hw_model);
+            items.push_back(MenuItem::Header(buf));
+            static const char *const roles[] = {"Client",  "Client Mute", "Router",        "Router Client",  "Repeater",
+                                                "Tracker", "Sensor",      "TAK",           "Client Hidden",  "Lost & Found",
+                                                "TAK Tracker", "Router Late", "Client Base"};
+            if ((unsigned)node->role < sizeof(roles) / sizeof(roles[0])) {
+                snprintf(buf, sizeof(buf), "Role: %s", roles[node->role]);
+                items.push_back(MenuItem::Header(buf));
+            }
+        } else
+            items.push_back(MenuItem::Header("Device not announced yet"));
+        items.push_back(MenuItem::Header(hexifyNodeNum(actionNode).c_str()));
+        meshtastic_DeviceMetrics dm;
+        if (nodeDB->copyNodeTelemetry(actionNode, dm)) {
+            if (dm.has_battery_level) {
+                if (dm.battery_level > 100)
+                    snprintf(buf, sizeof(buf), "Battery: plugged in");
+                else
+                    snprintf(buf, sizeof(buf), "Battery: %lu%%", (unsigned long)dm.battery_level);
+                items.push_back(MenuItem::Header(buf));
+            }
+            if (dm.has_voltage && dm.voltage > 0) {
+                snprintf(buf, sizeof(buf), "Voltage: %.2f V", dm.voltage);
+                items.push_back(MenuItem::Header(buf));
+            }
+            if (dm.has_uptime_seconds) {
+                const uint32_t u = dm.uptime_seconds;
+                snprintf(buf, sizeof(buf), "Up: %lud %luh %lum", (unsigned long)(u / 86400), (unsigned long)(u % 86400 / 3600),
+                         (unsigned long)(u % 3600 / 60));
+                items.push_back(MenuItem::Header(buf));
+            }
+        } else
+            items.push_back(MenuItem::Header("No battery report yet"));
+        if (node->has_hops_away) {
+            snprintf(buf, sizeof(buf), "%u hop%s away", (unsigned)node->hops_away, node->hops_away == 1 ? "" : "s");
+            items.push_back(MenuItem::Header(buf));
+        }
+        items.push_back(MenuItem("Exit", MenuPage::EXIT));
+        break;
+    }
+
     case EXIT:
         sendToBackground(); // Menu applet dismissed, allow normal behavior to resume
         break;
@@ -2577,7 +2795,13 @@ void InkHUD::MenuApplet::onFreeTextDone()
     handleFreeText = false;
     freeTextMode = false;
 
-    if (!cm.freeTextItem.rawText.empty()) {
+    if (dmTarget) {
+        // Message typed from a node's actions: send it straight to that node
+        if (!cm.freeTextItem.rawText.empty())
+            sendText(dmTarget, 0, cm.freeTextItem.rawText.c_str());
+        dmTarget = 0;
+        showPage(MenuPage::EXIT);
+    } else if (!cm.freeTextItem.rawText.empty()) {
         cm.selectedMessageItem = &cm.freeTextItem;
         showPage(MenuPage::CANNEDMESSAGE_RECIPIENT);
     }
@@ -2595,6 +2819,7 @@ void InkHUD::MenuApplet::onFreeTextCancel()
 
     // Clear the free text message
     cm.freeTextItem.rawText.erase();
+    dmTarget = 0;
 
     requestUpdate(Drivers::EInk::UpdateTypes::FAST);
 }

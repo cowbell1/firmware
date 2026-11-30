@@ -36,6 +36,8 @@ class LogoApplet : public SystemApplet, public concurrency::OSThread
     std::string textTitle;
     AppletFont fontTitle;
     bool inverted = false; // Invert colors. Used during shutdown, to restore display health.
+  private:
+    bool bootScreen = true; // Custom (userPrefs) boot image: only before shutdown / reboot screens
 };
 
 } // namespace NicheGraphics::InkHUD

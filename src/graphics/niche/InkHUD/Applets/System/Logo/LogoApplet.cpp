@@ -57,7 +57,8 @@ void InkHUD::LogoApplet::onRender(bool full)
     // Only show the custom screen at startup
     // This allows us to draw the usual Meshtastic logo at shutdown
     // The effect is similar to the two-stage userPrefs boot screen used by BaseUI
-    if (millis() < 10 * 1000UL) {
+    // (Shown for the whole boot screen: slow starts used to miss a fixed 10 s window)
+    if (bootScreen) {
 
         // Draw the custom logo
         const uint8_t logo[] = USERPREFS_OEM_IMAGE_DATA;
@@ -126,6 +127,7 @@ void InkHUD::LogoApplet::onBackground()
 // Begin displaying the screen which is shown at shutdown
 void InkHUD::LogoApplet::onShutdown()
 {
+    bootScreen = false;
     bringToForeground();
 
     textLeft = "";
@@ -157,6 +159,7 @@ void InkHUD::LogoApplet::onShutdown()
 
 void InkHUD::LogoApplet::onApplyingChanges()
 {
+    bootScreen = false;
     bringToForeground();
 
     textLeft = "";
@@ -169,6 +172,7 @@ void InkHUD::LogoApplet::onApplyingChanges()
 
 void InkHUD::LogoApplet::onReboot()
 {
+    bootScreen = false;
     bringToForeground();
 
     textLeft = "";

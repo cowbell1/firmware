@@ -54,6 +54,9 @@ enum MenuPage : uint8_t {
     AUTOSHOW,
     RECENTS, // Select length of "recentlyActiveSeconds"
     REGION,
+    NODE_ACTIONS,  // Tapped a node in a list: message, friend, track, hardware info
+    NODE_TRACK,    // Where that node is
+    NODE_HARDWARE, // That node's device, role and battery
     EXIT, // Dismiss the menu applet
 };
 

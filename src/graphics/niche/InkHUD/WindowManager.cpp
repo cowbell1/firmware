@@ -653,7 +653,11 @@ void InkHUD::WindowManager::placeSystemTiles()
     inkhud->getSystemApplet("Notification")->getTile()->setRegion(0, 0, inkhud->width(), 20);
 
     const uint16_t batteryIconHeight = Applet::getHeaderHeight() - 2 - 2;
+#ifdef INKHUD_BATTERY_PERCENT
+    const uint16_t batteryIconWidth = batteryIconHeight * 2.6; // Room for "100%"
+#else
     const uint16_t batteryIconWidth = batteryIconHeight * 1.8;
+#endif
     inkhud->getSystemApplet("BatteryIcon")
         ->getTile()
         ->setRegion(inkhud->width() - inkhud->sideInset - batteryIconWidth - 1, // x

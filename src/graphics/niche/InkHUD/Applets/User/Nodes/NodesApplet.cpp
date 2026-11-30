@@ -3,6 +3,7 @@
 #include "./NodesApplet.h"
 
 #include "NodeDB.h"
+#include "graphics/niche/InkHUD/Applets/System/Menu/MenuApplet.h"
 #include "graphics/niche/InkHUD/Tile.h"
 
 #include <algorithm>
@@ -128,15 +129,21 @@ bool InkHUD::NodesApplet::onKeyChar(char c)
 }
 
 // Long-press a node to add it to friends (or take it off)
+// Tap a node: its actions (message, friend, track, hardware). Long-press: quick friend toggle
 bool InkHUD::NodesApplet::onTouchPoint(uint16_t x, uint16_t y, bool longPress)
 {
     (void)x;
-    if (!longPress)
-        return false;
     const int16_t i = cardIndexAt(y);
     if (i < 0)
         return false;
     const uint32_t num = cards.at(i).nodeNum;
+    if (!longPress) {
+        auto *menu = static_cast<MenuApplet *>(inkhud->getSystemApplet("Menu"));
+        if (!menu || !getTile())
+            return false;
+        menu->showNodeActions(getTile(), num);
+        return true;
+    }
     nodeDB->set_favorite(!nodeDB->isFavorite(num), num);
     if (friendsOnly)
         rebuild();

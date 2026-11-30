@@ -31,8 +31,15 @@ int InkHUD::BatteryIconApplet::onPowerStatusUpdate(const meshtastic::Status *sta
 
     const meshtastic::PowerStatus *pwrStatus = (const meshtastic::PowerStatus *)status;
 
+#ifdef INKHUD_BATTERY_PERCENT
+    // Shown as a number: redraw on every whole-percent change
+    uint8_t newSocRounded = pwrStatus->getBatteryChargePercent();
+    if (pwrStatus->getIsCharging() || pwrStatus->getHasUSB())
+        newSocRounded = 101; // Plugged in
+#else
     // Get the new state of charge %, and round to the nearest 10%
     uint8_t newSocRounded = ((pwrStatus->getBatteryChargePercent() + 5) / 10) * 10;
+#endif
 
     // If rounded value has changed, trigger a display update
     // It's okay to requestUpdate before we store the new value, as the update won't run until next loop()
@@ -52,6 +59,13 @@ void InkHUD::BatteryIconApplet::onRender(bool full)
     // Most applets are drawing onto an empty frame buffer and don't need to do this
     // We do need to do this with the battery though, as it is an "overlay"
     fillRect(0, 0, width(), height(), WHITE);
+
+#ifdef INKHUD_BATTERY_PERCENT
+    // Battery as a number, e.g. "87%" ("USB" while plugged in)
+    setFont(fontSmall);
+    printAt(width() - 1, height() / 2, socRounded > 100 ? "USB" : to_string(socRounded) + "%", RIGHT, MIDDLE);
+    return;
+#endif
 
     // =====================
     // Draw battery outline

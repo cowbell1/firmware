@@ -154,6 +154,14 @@ enum MenuAction {
     TOGGLE_GEOFENCE_FAVORITES_ONLY,
     RESET_STEPS,
     SET_STEP_GOAL,
+    // Quick mesh options (Options page)
+    TOGGLE_SHARE_LOCATION,
+    TOGGLE_OK_TO_MQTT,
+    CYCLE_HOP_LIMIT,
+    // Node actions (tap a node in a list)
+    NODE_MESSAGE,
+    NODE_TOGGLE_FRIEND,
+    NODE_SHOW_MAP,
 };
 
 } // namespace NicheGraphics::InkHUD
