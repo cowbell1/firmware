@@ -86,6 +86,14 @@ class AppletFont
 #define FREESANS_9PT_WIN1252 InkHUD::AppletFont(FreeSans9pt_Win1252, InkHUD::AppletFont::WINDOWS_1252, -2, -1)
 #define FREESANS_6PT_WIN1252 InkHUD::AppletFont(FreeSans6pt_Win1252, InkHUD::AppletFont::WINDOWS_1252, -1, -2)
 
+// Western European, bold
+#include "graphics/niche/Fonts/FreeSansBold12pt_Win1252.h"
+#include "graphics/niche/Fonts/FreeSansBold18pt_Win1252.h"
+#include "graphics/niche/Fonts/FreeSansBold9pt_Win1252.h"
+#define FREESANSBOLD_18PT_WIN1252 InkHUD::AppletFont(FreeSansBold18pt_Win1252, InkHUD::AppletFont::WINDOWS_1252, -4, 2)
+#define FREESANSBOLD_12PT_WIN1252 InkHUD::AppletFont(FreeSansBold12pt_Win1252, InkHUD::AppletFont::WINDOWS_1252, -3, 1)
+#define FREESANSBOLD_9PT_WIN1252 InkHUD::AppletFont(FreeSansBold9pt_Win1252, InkHUD::AppletFont::WINDOWS_1252, -2, -1)
+
 // Greek
 #include "graphics/niche/Fonts/FreeSans12pt_Win1253.h"
 #include "graphics/niche/Fonts/FreeSans18pt_Win1253.h"

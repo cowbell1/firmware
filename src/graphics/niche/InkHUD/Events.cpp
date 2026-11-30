@@ -374,10 +374,21 @@ void InkHUD::Events::onTouchTap(uint16_t x, uint16_t y, bool longPress)
         suppressTouchTapUntilMs = 0;
     }
 
+    // A full-screen system screen (setup tips, boot logo, pairing PIN) owns every tap:
+    // it continues like the button, and nothing underneath (nav bar, home screen) sees it
+    SystemApplet *modal = nullptr;
+    for (SystemApplet *sa : inkhud->systemApplets) {
+        if (sa->handleInput && sa->isForeground() &&
+            (strcmp(sa->name, "Tips") == 0 || strcmp(sa->name, "Logo") == 0 || strcmp(sa->name, "Pairing") == 0)) {
+            modal = sa;
+            break;
+        }
+    }
+
 #ifdef INKHUD_NAVBAR
     // The navigation bar works from any screen, even with the menu or app grid open
     if (SystemApplet *nav = inkhud->getSystemApplet("NavBar")) {
-        if (nav->isForeground() && nav->onTouchPoint(x, y, longPress)) {
+        if (!modal && nav->isForeground() && nav->onTouchPoint(x, y, longPress)) {
             noteInkHUDUserInteraction();
             playChirp();
             return;
@@ -392,6 +403,14 @@ void InkHUD::Events::onTouchTap(uint16_t x, uint16_t y, bool longPress)
             playChirp();
             return;
         }
+    }
+
+    if (modal) {
+        if (longPress)
+            onButtonLong();
+        else
+            onButtonShort();
+        return;
     }
 
     // In split layouts, tapping a different tile changes focus.

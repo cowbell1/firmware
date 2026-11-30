@@ -1508,6 +1508,9 @@ void InkHUD::MenuApplet::showPage(MenuPage page)
                     shareLocation = true;
             }
             items.push_back(MenuItem("Share My Location", MenuAction::TOGGLE_SHARE_LOCATION, MenuPage::OPTIONS, &shareLocation));
+            // Phone app link. Changing it reboots the device
+            bluetoothOn = config.bluetooth.enabled;
+            items.push_back(MenuItem("Bluetooth (phone app)", MenuAction::TOGGLE_BLUETOOTH, MenuPage::EXIT, &bluetoothOn));
             okToMqtt = config.lora.config_ok_to_mqtt;
             items.push_back(MenuItem("Allow MQTT", MenuAction::TOGGLE_OK_TO_MQTT, MenuPage::OPTIONS, &okToMqtt));
             nodeConfigLabels.reserve(4);

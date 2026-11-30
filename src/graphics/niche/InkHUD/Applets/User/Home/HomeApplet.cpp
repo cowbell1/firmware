@@ -17,7 +17,7 @@
 using namespace NicheGraphics;
 
 const InkHUD::HomeApplet::Button InkHUD::HomeApplet::buttons[8] = {
-    {"LongFast", "Channel 0", "Channel 0"}, {"DMs", "DMs", "DMs"},
+    {"Chat", "Channel 0", "Channel 0"}, {"DMs", "DMs", "DMs"},
     {"Nodes", "Nodes", "Nodes"},            {"Friends", "Friends", "Friends"},
     {"Map", "Positions", "Positions"},      {"Recent", "Recents List", "Recents List"},
     {"Apps", nullptr, "Apps"},              {"Menu", nullptr, "Menu"},

@@ -33,10 +33,10 @@ void setupNicheGraphics()
     auto *inkhud = InkHUD::InkHUD::getInstance();
     inkhud->setDriver(driver);
     inkhud->setDisplayResilience(7, 1.5);
-    // Larger type than the InkHUD defaults: easier to read on the 3.1" panel
-    InkHUD::Applet::fontLarge = FREESANS_18PT_WIN1253;
-    InkHUD::Applet::fontMedium = FREESANS_12PT_WIN1253;
-    InkHUD::Applet::fontSmall = FREESANS_9PT_WIN1253;
+    // Larger, bold type than the InkHUD defaults: easier to read on the 3.1" panel
+    InkHUD::Applet::fontLarge = FREESANSBOLD_18PT_WIN1252;
+    InkHUD::Applet::fontMedium = FREESANSBOLD_12PT_WIN1252;
+    InkHUD::Applet::fontSmall = FREESANSBOLD_9PT_WIN1252;
     auto &settings = inkhud->persistence->settings;
     inkhud->sideInset = 4; // The panel's outermost columns sit under the bezel
     // One full-screen panel: no split layouts (removes the "Layout" menu item)

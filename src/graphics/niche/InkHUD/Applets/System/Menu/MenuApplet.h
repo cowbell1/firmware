@@ -88,6 +88,7 @@ class MenuApplet : public SystemApplet, public concurrency::OSThread
     bool gpsEnabled = false;
     bool shareLocation = false; // Any channel sends our position
     bool okToMqtt = false;
+    bool bluetoothOn = false; // Phone app link
     bool imperialUnits = false;
     NodeNum actionNode = 0; // Node chosen from a list, for the NODE_* pages
     NodeNum dmTarget = 0;

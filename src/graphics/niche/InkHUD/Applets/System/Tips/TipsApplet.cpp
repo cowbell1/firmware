@@ -14,6 +14,14 @@ InkHUD::TipsApplet::TipsApplet()
 
     bool showTutorialTips = (settings->tips.firstBoot || needsRegion);
 
+#ifdef INKHUD_SKIP_TUTORIAL_TIPS
+    // This build has its own on-screen navigation: skip the button tutorial and the shutdown tip.
+    // A device without a LoRa region still gets the region picker.
+    showTutorialTips = false;
+    settings->tips.firstBoot = false;
+    settings->tips.safeShutdownSeen = true;
+#endif
+
     // Welcome screen
     if (showTutorialTips)
         tipQueue.push_back(Tip::WELCOME);

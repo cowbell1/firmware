@@ -46,6 +46,15 @@ class TDeckProInkHUDInput : public Observer<const InputEvent *>
             systemHandlingInput |= applet->handleInput;
         }
 
+        // Setup tips: any key continues, like a tap or the side button
+        if (!touch) {
+            auto *tips = hud->getSystemApplet("Tips");
+            if (tips && tips->isForeground()) {
+                hud->shortpress();
+                return 0;
+            }
+        }
+
         // With no text entry open, keys go to the screen you're on first (typing to search the node list)
         auto keyToApplet = [&](char c) {
             if (typing || systemHandlingInput)
