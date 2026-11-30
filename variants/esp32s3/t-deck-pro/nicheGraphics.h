@@ -14,6 +14,7 @@
 #include "graphics/niche/InkHUD/Applets/User/DM/DMApplet.h"
 #include "graphics/niche/InkHUD/Applets/User/FavoritesMap/FavoritesMapApplet.h"
 #include "graphics/niche/InkHUD/Applets/User/Heard/HeardApplet.h"
+#include "graphics/niche/InkHUD/Applets/User/Home/HomeApplet.h"
 #include "graphics/niche/InkHUD/Applets/User/Nodes/NodesApplet.h"
 #include "graphics/niche/InkHUD/Applets/User/Positions/PositionsApplet.h"
 #include "graphics/niche/InkHUD/Applets/User/RecentsList/RecentsListApplet.h"
@@ -69,6 +70,8 @@ void setupNicheGraphics()
                       false); // Activated, not autoshown. All nodes, searchable
     inkhud->addApplet("Friends", new InkHUD::NodesApplet(true), true,
                       false); // Activated, not autoshown. Favorites only
+    inkhud->addApplet("Home", new InkHUD::HomeApplet, true,
+                      false); // Activated, not autoshown. Opened at boot, and by the nav bar's home button
     inkhud->addApplet("Favorites Map", new InkHUD::FavoritesMapApplet, false,
                       false); // Not Active, not autoshown
 
@@ -76,11 +79,16 @@ void setupNicheGraphics()
     // Saved settings from older firmware don't know the Nodes and Friends screens yet: switch them on
     for (uint8_t i = 0; i < inkhud->userApplets.size(); i++) {
         InkHUD::Applet *a = inkhud->userApplets.at(i);
-        if (a && (strcmp(a->name, "Nodes") == 0 || strcmp(a->name, "Friends") == 0) && !a->isActive()) {
+        if (a && (strcmp(a->name, "Nodes") == 0 || strcmp(a->name, "Friends") == 0 || strcmp(a->name, "Home") == 0) &&
+            !a->isActive()) {
             settings.userApplets.active[i] = true;
             a->activate();
         }
     }
+    // Start on the home screen
+    for (uint8_t i = 0; i < inkhud->userApplets.size(); i++)
+        if (strcmp(inkhud->userApplets.at(i)->name, "Home") == 0)
+            inkhud->showApplet(i);
     settings.optionalMenuItems.backlight = false;
     settings.joystick.enabled = false;
     settings.joystick.alignment = (4 - settings.rotation) % 4;

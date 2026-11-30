@@ -1,0 +1,50 @@
+#ifdef MESHTASTIC_INCLUDE_INKHUD
+
+/*
+
+Home screen: status strip (clock, GPS, nodes online), a grid of large buttons for the main screens,
+and our own position along the bottom.
+
+*/
+
+#pragma once
+
+#include "configuration.h"
+
+#include "concurrency/OSThread.h"
+#include "graphics/niche/InkHUD/Applet.h"
+
+namespace NicheGraphics::InkHUD
+{
+
+class HomeApplet : public Applet, public concurrency::OSThread
+{
+  public:
+    HomeApplet();
+
+    void onRender(bool full) override;
+    void onForeground() override;
+    bool onTouchPoint(uint16_t x, uint16_t y, bool longPress) override;
+
+  protected:
+    int32_t runOnce() override;
+
+  private:
+    struct Button {
+        const char *label;
+        const char *target; // User applet name, or nullptr for the menu / app grid
+        const char *icon;   // Applet name whose icon to use ("Menu" = drawn bars)
+    };
+    static const Button buttons[8];
+    static constexpr uint8_t COLS = 2;
+    static constexpr uint8_t ROWS = 4;
+
+    uint16_t statusH();
+    uint16_t footerH();
+    std::string badgeFor(uint8_t i);
+    void open(uint8_t i);
+};
+
+} // namespace NicheGraphics::InkHUD
+
+#endif

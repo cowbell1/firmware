@@ -1,0 +1,196 @@
+#ifdef MESHTASTIC_INCLUDE_INKHUD
+
+#include "./HomeApplet.h"
+
+#include "GPSStatus.h"
+#include "NodeDB.h"
+#include "gps/RTC.h"
+#include "graphics/niche/InkHUD/AppletIcon.h"
+#include "graphics/niche/InkHUD/Applets/System/AppSwitcher/AppSwitcherApplet.h"
+#include "graphics/niche/InkHUD/InkHUD.h"
+#include "graphics/niche/InkHUD/Tile.h"
+#include "main.h"
+
+#include <cmath>
+#include <cstring>
+
+using namespace NicheGraphics;
+
+const InkHUD::HomeApplet::Button InkHUD::HomeApplet::buttons[8] = {
+    {"LongFast", "Channel 0", "Channel 0"}, {"DMs", "DMs", "DMs"},
+    {"Nodes", "Nodes", "Nodes"},            {"Friends", "Friends", "Friends"},
+    {"Map", "Positions", "Positions"},      {"Recent", "Recents List", "Recents List"},
+    {"Apps", nullptr, "Apps"},              {"Menu", nullptr, "Menu"},
+};
+
+InkHUD::HomeApplet::HomeApplet() : concurrency::OSThread("HomeApplet")
+{
+    OSThread::setIntervalFromNow(60 * 1000UL);
+}
+
+// Once a minute: keep the clock and counts current while the home screen is up
+int32_t InkHUD::HomeApplet::runOnce()
+{
+    if (isActive() && isForeground())
+        requestUpdate(Drivers::EInk::UpdateTypes::FAST);
+    return 60 * 1000UL;
+}
+
+void InkHUD::HomeApplet::onForeground()
+{
+    requestUpdate();
+}
+
+uint16_t InkHUD::HomeApplet::statusH()
+{
+    return fontMedium.lineHeight() + fontSmall.lineHeight() + 8;
+}
+
+uint16_t InkHUD::HomeApplet::footerH()
+{
+    return fontSmall.lineHeight() + 6;
+}
+
+// Small live count shown in a button's corner
+std::string InkHUD::HomeApplet::badgeFor(uint8_t i)
+{
+    const char *t = buttons[i].target;
+    if (!t)
+        return "";
+    if (strcmp(t, "Nodes") == 0)
+        return to_string(nodeDB->getNumMeshNodes() - 1);
+    if (strcmp(t, "Friends") == 0) {
+        // Friends heard in the last two hours
+        uint16_t online = 0;
+        const uint32_t now = getTime();
+        for (size_t n = 0; n < nodeDB->getNumMeshNodes(); n++) {
+            const meshtastic_NodeInfoLite *node = nodeDB->getMeshNodeByIndex(n);
+            if (node && node->num != nodeDB->getNodeNum() && nodeInfoLiteIsFavorite(node) && now >= node->last_heard &&
+                now - node->last_heard < 2 * 60 * 60)
+                online++;
+        }
+        return online ? to_string(online) + " on" : "";
+    }
+    return "";
+}
+
+void InkHUD::HomeApplet::onRender(bool full)
+{
+    (void)full;
+    const int16_t w = width();
+
+    // -- Status strip --
+    // Row 1: clock (battery icon is drawn at the top right by the system)
+    setFont(fontMedium);
+    std::string clock = getTimeString();
+    printAt(2, 2, clock.empty() ? "--:--" : clock, LEFT, TOP);
+
+    // Row 2: GPS and nodes online
+    setFont(fontSmall);
+    const int16_t row2 = 2 + fontMedium.lineHeight() + 2;
+    std::string gps;
+    if (config.position.gps_mode == meshtastic_Config_PositionConfig_GpsMode_DISABLED)
+        gps = "GPS off";
+    else if (!gpsStatus || !gpsStatus->getIsConnected())
+        gps = "GPS --";
+    else
+        gps = std::string(gpsStatus->getHasLock() ? "GPS " : "GPS search ") + to_string(gpsStatus->getNumSatellites()) + " sat";
+    printAt(2, row2, gps, LEFT, TOP);
+    printAt(w - 2, row2, to_string(nodeDB->getNumOnlineMeshNodes(true)) + " online", RIGHT, TOP);
+
+    const int16_t gridT = statusH();
+    drawLine(0, gridT - 3, w - 1, gridT - 3, BLACK);
+    drawLine(0, gridT - 2, w - 1, gridT - 2, BLACK);
+
+    // -- Buttons --
+    const int16_t gridB = height() - footerH();
+    const int16_t gap = 4;
+    const int16_t bw = (w - gap * (COLS + 1)) / COLS;
+    const int16_t bh = (gridB - gridT - gap * ROWS) / ROWS;
+    const int16_t icon = std::min<int16_t>(bh - 10, 30);
+
+    for (uint8_t i = 0; i < COLS * ROWS; i++) {
+        const int16_t bx = gap + (i % COLS) * (bw + gap);
+        const int16_t by = gridT + gap / 2 + (i / COLS) * (bh + gap);
+        drawRoundRect(bx, by, bw, bh, 6, BLACK);
+        drawRoundRect(bx + 1, by + 1, bw - 2, bh - 2, 5, BLACK); // Heavier outline: reads better on e-paper
+
+        const int16_t iy = by + (bh - icon) / 2;
+        const int16_t ix = bx + 6;
+        if (strcmp(buttons[i].icon, "Menu") == 0) {
+            for (uint8_t b = 0; b < 3; b++)
+                fillRect(ix + 3, iy + 5 + b * ((icon - 10) / 2) - 1, icon - 6, 3, BLACK);
+        } else
+            drawIconBitmapScaled(this, appletIconForName(buttons[i].icon), ix, iy, icon, BLACK);
+
+        setFont(fontSmall);
+        printAt(ix + icon + 5, by + bh / 2, buttons[i].label, LEFT, MIDDLE);
+
+        const std::string badge = badgeFor(i);
+        if (!badge.empty()) {
+            const int16_t tw = getTextWidth(badge) + 6, th = fontSmall.lineHeight();
+            fillRoundRect(bx + bw - tw - 3, by + 3, tw, th, 3, BLACK);
+            setTextColor(WHITE);
+            printAt(bx + bw - 3 - tw / 2, by + 3 + th / 2, badge, CENTER, MIDDLE);
+            setTextColor(BLACK);
+        }
+    }
+
+    // -- Footer: our position --
+    setFont(fontSmall);
+    const int16_t fy = height() - footerH() / 2;
+    std::string pos = "No position";
+    const meshtastic_NodeInfoLite *us = nodeDB->getMeshNode(nodeDB->getNodeNum());
+    meshtastic_PositionLite p;
+    if (us && nodeDB->hasValidPosition(us) && nodeDB->copyNodePosition(us->num, p)) {
+        char buf[40];
+        const double lat = p.latitude_i * 1e-7, lon = p.longitude_i * 1e-7;
+        snprintf(buf, sizeof(buf), "%.4f%c  %.4f%c", fabs(lat), lat >= 0 ? 'N' : 'S', fabs(lon), lon >= 0 ? 'E' : 'W');
+        pos = buf;
+    }
+    printAt(w / 2, fy, pos, CENTER, MIDDLE);
+}
+
+void InkHUD::HomeApplet::open(uint8_t i)
+{
+    const Button &b = buttons[i];
+    if (!b.target) {
+        if (strcmp(b.icon, "Menu") == 0)
+            inkhud->openMenu();
+        else
+            inkhud->openAppSwitcher();
+        return;
+    }
+    for (uint8_t a = 0; a < inkhud->userApplets.size(); a++) {
+        Applet *ua = inkhud->userApplets.at(a);
+        if (ua && ua->name && strcmp(ua->name, b.target) == 0) {
+            if (!ua->isActive()) {
+                inkhud->persistence->settings.userApplets.active[a] = true;
+                ua->activate();
+            }
+            inkhud->showApplet(a);
+            return;
+        }
+    }
+}
+
+bool InkHUD::HomeApplet::onTouchPoint(uint16_t x, uint16_t y, bool longPress)
+{
+    if (longPress)
+        return false; // Long-press keeps its usual meaning (menu)
+    Tile *t = getTile();
+    if (!t)
+        return false;
+    const int16_t lx = (int16_t)x - t->getLeft(), ly = (int16_t)y - t->getTop();
+    const int16_t gridT = statusH(), gridB = height() - footerH(), gap = 4;
+    if (lx < 0 || ly < gridT || ly >= gridB || lx >= width())
+        return true; // Taps on the status strip or footer do nothing
+    const int16_t bw = (width() - gap * (COLS + 1)) / COLS;
+    const int16_t bh = (gridB - gridT - gap * ROWS) / ROWS;
+    const uint8_t col = std::min<int16_t>(COLS - 1, lx / (bw + gap));
+    const uint8_t row = std::min<int16_t>(ROWS - 1, (ly - gridT) / (bh + gap));
+    open(row * COLS + col);
+    return true;
+}
+
+#endif

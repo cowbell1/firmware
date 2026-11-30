@@ -20,6 +20,8 @@ InkHUD::NavBarApplet::NavBarApplet()
 const char *InkHUD::NavBarApplet::appletFor(Action a) const
 {
     switch (a) {
+    case Action::HOME:
+        return "Home";
     case Action::CHAT:
         return "Channel 0";
     case Action::DMS:
@@ -37,8 +39,7 @@ bool InkHUD::NavBarApplet::isCurrent(Action a) const
 {
     const char *target = appletFor(a);
     if (!target)
-        return a == Action::HOME ? inkhud->getSystemApplet("AppSwitcher")->isForeground()
-                                 : inkhud->getSystemApplet("Menu")->isForeground();
+        return inkhud->getSystemApplet("Menu")->isForeground();
     for (Applet *ua : inkhud->userApplets)
         if (ua && ua->name && strcmp(ua->name, target) == 0)
             return ua->isForeground();
@@ -71,11 +72,6 @@ void InkHUD::NavBarApplet::perform(Action a)
     const bool wasOpen = isCurrent(a);
     closeOverlays();
 
-    if (a == Action::HOME) {
-        if (!wasOpen)
-            inkhud->openAppSwitcher();
-        return;
-    }
     if (a == Action::MENU) {
         if (!wasOpen)
             inkhud->openMenu();
@@ -127,7 +123,7 @@ void InkHUD::NavBarApplet::onRender(bool full)
             for (uint8_t b = 0; b < 3; b++)
                 fillRect(barL, iconT + 5 + b * ((icon - 10) / 2) - 1, barW, barH, ink);
         } else {
-            const char *name = a == Action::HOME ? "Apps" : appletFor(a);
+            const char *name = a == Action::HOME ? "Apps" : appletFor(a); // Home shows the grid icon
             drawIconBitmapScaled(this, appletIconForName(name), iconL, iconT, icon, ink);
         }
     }

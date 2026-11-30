@@ -3,7 +3,7 @@
 /*
 
     Bottom-edge navigation bar for touch devices.
-    Always-visible buttons: Home (app grid), channel chat, DMs, nodes, map, menu.
+    Always-visible buttons: Home, channel chat, DMs, nodes, map, menu.
 
 */
 
