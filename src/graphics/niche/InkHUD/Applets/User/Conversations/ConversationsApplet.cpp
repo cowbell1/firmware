@@ -4,19 +4,109 @@
 
 #include "graphics/niche/InkHUD/Applets/System/Menu/MenuApplet.h"
 #include "mesh/NodeDB.h"
+#include "mesh/mesh-pb-constants.h"
 
 #include <algorithm>
 
 using namespace NicheGraphics;
 
+std::vector<InkHUD::ConversationsApplet::Sent> InkHUD::ConversationsApplet::sent;
+
+InkHUD::ConversationsApplet::ConversationsApplet() : SinglePortModule("ConversationsApplet", meshtastic_PortNum_ROUTING_APP) {}
+
+void InkHUD::ConversationsApplet::noteSent(uint32_t packetId, NodeNum dest, uint32_t ts)
+{
+    if (sent.size() >= 12)
+        sent.erase(sent.begin());
+    sent.push_back({packetId, dest, ts, meshtastic_Routing_Error_NONE});
+}
+
+// ACK or NAK for a DM we sent: mark it in the message store
+ProcessMessage InkHUD::ConversationsApplet::handleReceived(const meshtastic_MeshPacket &mp)
+{
+    if (mp.which_payload_variant != meshtastic_MeshPacket_decoded_tag || !mp.decoded.request_id)
+        return ProcessMessage::CONTINUE;
+    auto it = std::find_if(sent.begin(), sent.end(), [&](const Sent &s) { return s.packetId == mp.decoded.request_id; });
+    if (it == sent.end())
+        return ProcessMessage::CONTINUE;
+
+    meshtastic_Routing r = meshtastic_Routing_init_zero;
+    if (!pb_decode_from_bytes(mp.decoded.payload.bytes, mp.decoded.payload.size, &meshtastic_Routing_msg, &r))
+        return ProcessMessage::CONTINUE;
+    const meshtastic_Routing_Error err =
+        (r.which_variant == meshtastic_Routing_error_reason_tag) ? r.error_reason : meshtastic_Routing_Error_NONE;
+
+    for (const StoredMessage &cm : messageStore.getLiveMessages()) {
+        if (cm.type != MessageType::DM_TO_US || cm.sender != nodeDB->getNodeNum() || cm.dest != it->dest || cm.timestamp != it->ts)
+            continue;
+        StoredMessage &m = const_cast<StoredMessage &>(cm);
+        if (err != meshtastic_Routing_Error_NONE) {
+            if (m.ackStatus != AckStatus::ACKED) { // A late NAK doesn't undo a delivery
+                m.ackStatus = AckStatus::NACKED;
+                it->error = err;
+            }
+        } else if (getFrom(&mp) == it->dest)
+            m.ackStatus = AckStatus::ACKED;
+        else if (m.ackStatus == AckStatus::NONE)
+            m.ackStatus = AckStatus::RELAYED; // Heard a relay pass it on; the destination hasn't confirmed yet
+    }
+    if (isActive())
+        requestUpdate();
+    return ProcessMessage::CONTINUE;
+}
+
+std::string InkHUD::ConversationsApplet::deliveryText(const StoredMessage &m)
+{
+    switch (m.ackStatus) {
+    case AckStatus::ACKED:
+        return "delivered";
+    case AckStatus::RELAYED:
+        return "relayed";
+    case AckStatus::NACKED:
+    case AckStatus::TIMEOUT: {
+        uint8_t err = meshtastic_Routing_Error_NONE;
+        for (const Sent &s : sent)
+            if (s.dest == m.dest && s.ts == m.timestamp)
+                err = s.error;
+        switch (err) {
+        case meshtastic_Routing_Error_NO_ROUTE:
+            return "FAILED: no route";
+        case meshtastic_Routing_Error_TIMEOUT:
+        case meshtastic_Routing_Error_MAX_RETRANSMIT:
+        case meshtastic_Routing_Error_NO_RESPONSE:
+            return "FAILED: no reply";
+        case meshtastic_Routing_Error_PKI_FAILED:
+        case meshtastic_Routing_Error_PKI_UNKNOWN_PUBKEY:
+        case meshtastic_Routing_Error_PKI_SEND_FAIL_PUBLIC_KEY:
+            return "FAILED: key";
+        case meshtastic_Routing_Error_NO_CHANNEL:
+            return "FAILED: channel";
+        case meshtastic_Routing_Error_DUTY_CYCLE_LIMIT:
+        case meshtastic_Routing_Error_RATE_LIMIT_EXCEEDED:
+            return "FAILED: busy";
+        default:
+            return "FAILED";
+        }
+    }
+    default:
+        // Waiting, unless it is from before a reboot (status not tracked then)
+        for (const Sent &s : sent)
+            if (s.dest == m.dest && s.ts == m.timestamp)
+                return "sending...";
+        return "";
+    }
+}
+
 void InkHUD::ConversationsApplet::onActivate()
 {
+    loopbackOk = true; // Failures detected on this node (no reply after retries) are reported locally
     textMessageObserver.observe(textMessageModule);
     setInputsSubscribed(NAV_UP | NAV_DOWN, true);
 }
 
 void InkHUD::ConversationsApplet::onDeactivate()
 {
+    loopbackOk = false;
     textMessageObserver.unobserve(textMessageModule);
     setInputsSubscribed(NAV_UP | NAV_DOWN, false);
 }
@@ -211,6 +301,11 @@ void InkHUD::ConversationsApplet::renderThread()
         const std::string when = getTimeString(m.timestamp);
         if (!when.empty())
             info += " - " + when;
+        if (outgoing) {
+            const std::string status = deliveryText(m);
+            if (!status.empty())
+                info += " - " + status;
+        }
         printAt(outgoing ? msgR : msgL, msgB, info, outgoing ? RIGHT : LEFT, BOTTOM);
         const int16_t divL = outgoing ? msgR - getTextWidth(info) - fontSmall.lineHeight() / 2 : msgL;
         const int16_t divR = outgoing ? msgR : msgL + getTextWidth(info) + fontSmall.lineHeight() / 2;

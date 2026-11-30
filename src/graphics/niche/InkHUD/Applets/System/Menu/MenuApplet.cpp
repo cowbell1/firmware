@@ -14,6 +14,9 @@
 #include "PowerStatus.h"
 #include "Router.h"
 #include "UptimeClock.h"
+#ifdef INKHUD_NAVBAR
+#include "graphics/niche/InkHUD/Applets/User/Conversations/ConversationsApplet.h"
+#endif
 #include "airtime.h"
 #include "gps/GeoCoord.h"
 #include "gps/RTC.h"
@@ -1510,7 +1513,7 @@ void InkHUD::MenuApplet::showPage(MenuPage page)
         // Options Toggles
         items.push_back(MenuItem("Applets", MenuPage::APPLETS));
         items.push_back(MenuItem("Auto-show", MenuPage::AUTOSHOW));
-        items.push_back(MenuItem("Recents Duration", MenuPage::RECENTS));
+        items.push_back(MenuItem("Recents Time", MenuPage::RECENTS));
         if (settings->userTiles.maxCount > 1)
             items.push_back(MenuItem("Layout", MenuAction::LAYOUT, MenuPage::OPTIONS));
         items.push_back(MenuItem("Rotate", MenuAction::ROTATE, MenuPage::OPTIONS));
@@ -1527,14 +1530,16 @@ void InkHUD::MenuApplet::showPage(MenuPage page)
                     ch.settings.module_settings.position_precision > 0)
                     shareLocation = true;
             }
-            items.push_back(MenuItem("Share My Location", MenuAction::TOGGLE_SHARE_LOCATION, MenuPage::OPTIONS, &shareLocation));
+            items.push_back(MenuItem("Share Location", MenuAction::TOGGLE_SHARE_LOCATION, MenuPage::OPTIONS, &shareLocation));
             // Phone app link. Changing it reboots the device
             bluetoothOn = config.bluetooth.enabled;
-            items.push_back(MenuItem(bluetoothOn ? "Phone Bluetooth: ON" : "Phone Bluetooth: OFF", MenuAction::TOGGLE_BLUETOOTH,
+            items.push_back(MenuItem(bluetoothOn ? "Bluetooth: ON" : "Bluetooth: OFF", MenuAction::TOGGLE_BLUETOOTH,
                                      MenuPage::EXIT, &bluetoothOn));
             okToMqtt = config.lora.config_ok_to_mqtt;
             items.push_back(MenuItem("Allow MQTT", MenuAction::TOGGLE_OK_TO_MQTT, MenuPage::OPTIONS, &okToMqtt));
-            nodeConfigLabels.reserve(4);
+            nodeConfigLabels.reserve(6); // Items keep c_str() pointers: no reallocation while adding
+            nodeConfigLabels.emplace_back("Time: " + std::string(getTimezoneLabelFromValue(config.device.tzdef)));
+            items.push_back(MenuItem(nodeConfigLabels.back().c_str(), MenuAction::NO_ACTION, MenuPage::TIMEZONE));
             nodeConfigLabels.emplace_back("Hop Limit: " + std::to_string(config.lora.hop_limit ? config.lora.hop_limit : 3));
             items.push_back(MenuItem(nodeConfigLabels.back().c_str(), MenuAction::CYCLE_HOP_LIMIT, MenuPage::OPTIONS));
             imperialUnits = (config.display.units == meshtastic_Config_DisplayConfig_DisplayUnits_IMPERIAL);
@@ -2443,6 +2448,11 @@ void InkHUD::MenuApplet::onRender(bool full)
     // This may be beyond the slot-count, to draw a partially off-screen item below the bottom-most slow
     // This may be less than the slot-count, if we are reaching the end of the menuItems
     uint8_t lastItem = min((uint8_t)firstItem + slotCount, (uint8_t)items.size() - 1);
+#ifdef INKHUD_NAVBAR
+    // Whole items only: a half-drawn one runs into the nav bar
+    if (slotCount > 0)
+        lastItem = min<uint8_t>(lastItem, firstItem + slotCount - 1);
+#endif
 
     // -- Loop: draw each (visible) menu item --
     for (uint8_t i = firstItem; i <= lastItem; i++) {
@@ -2484,8 +2494,17 @@ void InkHUD::MenuApplet::onRender(bool full)
                 }
             }
 
-            // Indented normal item text
-            printAt(itemL + X(padding * 2), center, item.label, LEFT, MIDDLE);
+            // Indented normal item text, shortened with "..." if it would run into the checkbox or off the edge
+            const int16_t textL = itemL + X(padding * 2);
+            const int16_t textR = item.checkState ? itemR - X(padding) - menuItemFont.lineHeight() - 4 : width() - 2;
+            std::string label = item.label;
+            if (textR > textL && getTextWidth(label) > (uint16_t)(textR - textL)) {
+                const uint16_t dotsW = getTextWidth("...");
+                while (!label.empty() && getTextWidth(label) + dotsW > (uint16_t)(textR - textL))
+                    label.pop_back();
+                label += "...";
+            }
+            printAt(textL, center, label, LEFT, MIDDLE);
         }
 
         // Checkbox, if relevant
@@ -3261,8 +3280,15 @@ void InkHUD::MenuApplet::sendText(NodeNum dest, ChannelIndex channel, const char
     LOG_INFO("Send message id=%d, dest=%x, msg=%.*s", p->id, p->to, p->decoded.payload.size, p->decoded.payload.bytes);
 
     // Keep our side of a DM conversation. (Channel messages loop back to the chat screen, which stores them)
-    if (!isBroadcast(dest))
-        messageStore.tryAddFromPacket(*p);
+    if (!isBroadcast(dest)) {
+        const StoredMessage *stored = messageStore.tryAddFromPacket(*p);
+        if (stored) {
+            const_cast<StoredMessage *>(stored)->ackStatus = AckStatus::NONE; // Until the ACK comes back
+#ifdef INKHUD_NAVBAR
+            ConversationsApplet::noteSent(p->id, dest, stored->timestamp);
+#endif
+        }
+    }
 
     service->sendToMesh(p, RX_SRC_LOCAL, true); // Send to mesh, cc to phone
 }

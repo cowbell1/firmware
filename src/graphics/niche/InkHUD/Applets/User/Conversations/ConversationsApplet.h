@@ -9,6 +9,8 @@ Thread: the messages both ways with that node. Type, or tap the bar at the botto
 Tap the header to go back to the list.
 
 Messages come from the shared MessageStore.
+Messages we send show their delivery: sending, delivered, relayed, or failed with the reason.
+(Listens on the routing port for the ACK/NAK of each DM sent with noteSent)
 
 */
 
@@ -26,9 +28,14 @@ Messages come from the shared MessageStore.
 namespace NicheGraphics::InkHUD
 {
 
-class ConversationsApplet : public Applet
+class ConversationsApplet : public Applet, public SinglePortModule
 {
   public:
+    ConversationsApplet();
+
+    // Record a DM we sent, so its ACK / NAK can be shown. ts: the stored message's timestamp
+    static void noteSent(uint32_t packetId, NodeNum dest, uint32_t ts);
+
     void onRender(bool full) override;
     void onActivate() override;
     void onDeactivate() override;
@@ -41,6 +48,17 @@ class ConversationsApplet : public Applet
     int onReceiveTextMessage(const meshtastic_MeshPacket *p);
 
   protected:
+    ProcessMessage handleReceived(const meshtastic_MeshPacket &mp) override;
+
+    struct Sent {
+        uint32_t packetId;
+        NodeNum dest;
+        uint32_t ts;
+        uint8_t error; // meshtastic_Routing_Error, when the store says NACKED
+    };
+    static std::vector<Sent> sent; // Newest last, a handful kept
+    std::string deliveryText(const StoredMessage &m);
+
     struct Conversation {
         NodeNum peer;
         int lastIndex; // Newest message with this peer, in the store
