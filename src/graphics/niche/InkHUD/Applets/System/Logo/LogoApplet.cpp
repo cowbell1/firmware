@@ -61,7 +61,8 @@ void InkHUD::LogoApplet::onRender(bool full)
     if (bootScreen) {
 
         // Draw the custom logo
-        const uint8_t logo[] = USERPREFS_OEM_IMAGE_DATA;
+        // static: kept in flash. A large image copied onto the stack overflowed it and crashed at boot
+        static const uint8_t logo[] = USERPREFS_OEM_IMAGE_DATA;
         drawXBitmap(logoCX - (USERPREFS_OEM_IMAGE_WIDTH / 2),  //  Left
                     logoCY - (USERPREFS_OEM_IMAGE_HEIGHT / 2), // Top
                     logo,                                      // XBM data
