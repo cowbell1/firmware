@@ -64,8 +64,8 @@ std::string InkHUD::ConversationsApplet::peerName(NodeNum num, bool withLongName
     if (!node)
         return hexifyNodeNum(num);
     std::string name = parseShortName(node);
-    if (withLongName && node->has_user && node->user.long_name[0])
-        name += "  " + parse(node->user.long_name);
+    if (withLongName && nodeInfoLiteHasUser(node) && node->long_name[0])
+        name += "  " + parse(node->long_name);
     return name;
 }
 
