@@ -15,6 +15,10 @@
 #include <cstring>
 #ifdef ARCH_ESP32
 #include <esp_system.h>
+#include <sdkconfig.h>
+#if __has_include("esp_core_dump.h")
+#include "esp_core_dump.h"
+#endif
 #endif
 
 using namespace NicheGraphics;
@@ -41,6 +45,9 @@ int32_t InkHUD::HomeApplet::runOnce()
 
 void InkHUD::HomeApplet::onForeground()
 {
+#ifdef ARCH_ESP32
+    showingCrash = false;
+#endif
     requestUpdate();
 }
 
@@ -79,6 +86,12 @@ std::string InkHUD::HomeApplet::badgeFor(uint8_t i)
 
 void InkHUD::HomeApplet::onRender(bool full)
 {
+#ifdef ARCH_ESP32
+    if (showingCrash) {
+        renderCrashReport();
+        return;
+    }
+#endif
     (void)full;
     const int16_t w = width();
 
@@ -127,14 +140,20 @@ void InkHUD::HomeApplet::onRender(bool full)
             drawIconBitmapScaled(this, appletIconForName(buttons[i].icon), ix, iy, icon, BLACK);
 
         setFont(fontSmall);
-        printAt(ix + icon + 5, by + bh / 2, buttons[i].label, LEFT, MIDDLE);
-
+        const int16_t lx = ix + icon + 5;
         const std::string badge = badgeFor(i);
-        if (!badge.empty()) {
-            const int16_t tw = getTextWidth(badge) + 6, th = fontSmall.lineHeight();
-            fillRoundRect(bx + bw - tw - 3, by + 3, tw, th, 3, BLACK);
+        if (badge.empty()) {
+            printAt(lx, by + bh / 2, buttons[i].label, LEFT, MIDDLE);
+        } else {
+            // Count as a small black tag under the label, so it never covers the text
+            const int16_t lh = fontSmall.lineHeight();
+            const int16_t labelY = by + bh / 2 - lh / 2;
+            printAt(lx, labelY, buttons[i].label, LEFT, MIDDLE);
+            const int16_t tw = getTextWidth(badge) + 6;
+            const int16_t tagY = labelY + lh / 2 + 1;
+            fillRoundRect(lx - 1, tagY, tw, lh, 3, BLACK);
             setTextColor(WHITE);
-            printAt(bx + bw - 3 - tw / 2, by + 3 + th / 2, badge, CENTER, MIDDLE);
+            printAt(lx - 1 + tw / 2, tagY + lh / 2, badge, CENTER, MIDDLE);
             setTextColor(BLACK);
         }
     }
@@ -146,7 +165,7 @@ void InkHUD::HomeApplet::onRender(bool full)
     // For a while after an unexpected restart, say what it was (photo-friendly diagnosis)
     const char *restart = unexpectedRestartReason();
     if (restart && millis() < 10 * 60 * 1000UL) {
-        printAt(w / 2, fy, std::string("Restarted: ") + restart, CENTER, MIDDLE);
+        printAt(w / 2, fy, std::string("Restarted: ") + restart + " - tap", CENTER, MIDDLE);
         return;
     }
 #endif
@@ -170,15 +189,68 @@ const char *InkHUD::HomeApplet::unexpectedRestartReason()
     case ESP_RST_PANIC:
         return "crash";
     case ESP_RST_INT_WDT:
-        return "hang (int wdt)";
+        return "hang (int)";
     case ESP_RST_TASK_WDT:
     case ESP_RST_WDT:
-        return "hang (wdt)";
+        return "hang (task)";
     case ESP_RST_BROWNOUT:
         return "low power";
     default:
         return nullptr;
     }
+}
+#endif
+
+#ifdef ARCH_ESP32
+// What the chip saved in the flash core dump area when it crashed or hung: task, address, call chain.
+// Addresses are decoded against this build's debug symbols (fork workflow "Decode crash")
+std::vector<std::string> InkHUD::HomeApplet::crashReport()
+{
+    std::vector<std::string> lines;
+    const char *reason = unexpectedRestartReason();
+    lines.push_back(std::string("Reason: ") + (reason ? reason : "none"));
+    lines.push_back(std::string("Build: ") + optstr(APP_VERSION_SHORT));
+#if defined(CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH) && defined(CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF) && __has_include("esp_core_dump.h")
+    esp_core_dump_summary_t sum;
+    if (esp_core_dump_get_summary(&sum) == ESP_OK) {
+        char buf[48];
+        snprintf(buf, sizeof(buf), "Task: %.15s", sum.exc_task);
+        lines.push_back(buf);
+        snprintf(buf, sizeof(buf), "PC: %08lx", (unsigned long)sum.exc_pc);
+        lines.push_back(buf);
+        lines.push_back("Backtrace:");
+        std::string row;
+        for (uint32_t i = 0; i < sum.exc_bt_info.depth && i < 12; i++) {
+            snprintf(buf, sizeof(buf), "%08lx", (unsigned long)sum.exc_bt_info.bt[i]);
+            row += (row.empty() ? "" : " ") + std::string(buf);
+            if (row.size() > 20) { // Two addresses per line
+                lines.push_back(row);
+                row.clear();
+            }
+        }
+        if (!row.empty())
+            lines.push_back(row);
+        if (sum.exc_bt_info.corrupted)
+            lines.push_back("(backtrace corrupted)");
+    } else
+        lines.push_back("No crash dump saved");
+#else
+    lines.push_back("Crash dumps not enabled");
+#endif
+    return lines;
+}
+
+void InkHUD::HomeApplet::renderCrashReport()
+{
+    setFont(fontMedium);
+    printAt(2, 2, "Crash report", LEFT, TOP);
+    setFont(fontSmall);
+    int16_t y = 4 + fontMedium.lineHeight();
+    for (const std::string &line : crashReport()) {
+        printAt(2, y, line, LEFT, TOP);
+        y += fontSmall.lineHeight();
+    }
+    printAt(width() / 2, height() - 2, "Photo this, then tap to close", CENTER, BOTTOM);
 }
 #endif
 
@@ -214,6 +286,19 @@ bool InkHUD::HomeApplet::onTouchPoint(uint16_t x, uint16_t y, bool longPress)
         return false;
     const int16_t lx = (int16_t)x - t->getLeft(), ly = (int16_t)y - t->getTop();
     const int16_t gridT = statusH(), gridB = height() - footerH(), gap = 4;
+#ifdef ARCH_ESP32
+    // Crash detail: tap the "Restarted:" footer to open, tap anywhere to close
+    if (showingCrash) {
+        showingCrash = false;
+        requestUpdate(Drivers::EInk::UpdateTypes::FULL);
+        return true;
+    }
+    if (ly >= gridB && ly < height() && unexpectedRestartReason() && millis() < 10 * 60 * 1000UL) {
+        showingCrash = true;
+        requestUpdate(Drivers::EInk::UpdateTypes::FULL);
+        return true;
+    }
+#endif
     if (lx < 0 || ly < gridT || ly >= gridB || lx >= width())
         return true; // Taps on the status strip or footer do nothing
     const int16_t bw = (width() - gap * (COLS + 1)) / COLS;

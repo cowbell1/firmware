@@ -1,0 +1,47 @@
+# Fork tool: turn crash addresses from the InkHUD crash report into function / file / line,
+# using the debug ELF uploaded by a build_one_target run.
+name: Decode crash
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: build_one_target run that produced the firmware on the device
+        required: true
+      addresses:
+        description: Hex addresses (PC and backtrace), separated by spaces
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  decode:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get debug ELF
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          pattern: debug-elfs-*
+          path: elfs
+      - name: Get Xtensa toolchain
+        run: |
+          pip install --quiet platformio
+          pio pkg install -g -t "platformio/toolchain-xtensa-esp-elf"
+      - name: Decode
+        env:
+          ADDRS: ${{ inputs.addresses }}
+        run: |
+          set -e
+          echo "$ADDRS" | grep -Eq '^[0-9a-fA-Fx ]+$' || { echo "addresses must be hex"; exit 1; }
+          A2L=$(find ~/.platformio/packages -name 'xtensa-esp*-elf-addr2line' -type f | head -1)
+          ELF=$(find elfs -name '*.elf' | grep -i 'inkhud' | head -1)
+          [ -n "$ELF" ] || ELF=$(find elfs -name '*.elf' | head -1)
+          echo "ELF: $ELF"
+          for a in $ADDRS; do
+            case "$a" in 0x*) ;; *) a="0x$a" ;; esac
+            "$A2L" -pfiaC -e "$ELF" "$a"
+          done

@@ -14,6 +14,9 @@ and our own position along the bottom.
 #include "concurrency/OSThread.h"
 #include "graphics/niche/InkHUD/Applet.h"
 
+#include <string>
+#include <vector>
+
 namespace NicheGraphics::InkHUD
 {
 
@@ -29,6 +32,9 @@ class HomeApplet : public Applet, public concurrency::OSThread
   protected:
 #ifdef ARCH_ESP32
     static const char *unexpectedRestartReason();
+    std::vector<std::string> crashReport(); // Lines for the crash detail screen
+    void renderCrashReport();
+    bool showingCrash = false;
 #endif
     int32_t runOnce() override;
 
