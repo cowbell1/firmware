@@ -141,6 +141,23 @@ uint8_t InkHUD::NodeListApplet::maxCards()
 }
 
 // Draw, using info which derived applet placed into NodeListApplet::cards for us
+// A filled arrowhead pointing along a compass bearing (0 = up / north), centered on (cx, cy)
+void InkHUD::NodeListApplet::drawBearingArrow(int16_t cx, int16_t cy, int16_t r, int16_t bearingDeg)
+{
+    const float a = bearingDeg * (float)M_PI / 180.0f;
+    auto pt = [&](float ang, float len, int16_t &x, int16_t &y) {
+        x = cx + (int16_t)lroundf(sinf(ang) * len);
+        y = cy - (int16_t)lroundf(cosf(ang) * len);
+    };
+    int16_t tx, ty, lx, ly, rx, ry, nx, ny;
+    pt(a, r, tx, ty);                          // tip
+    pt(a + 2.5f, r, lx, ly);                   // back corners
+    pt(a - 2.5f, r, rx, ry);
+    pt(a + (float)M_PI, r * 0.35f, nx, ny);    // notch in the tail
+    fillTriangle(tx, ty, lx, ly, nx, ny, BLACK);
+    fillTriangle(tx, ty, rx, ry, nx, ny, BLACK);
+}
+
 void InkHUD::NodeListApplet::onRender(bool full)
 {
 
@@ -225,9 +242,25 @@ void InkHUD::NodeListApplet::onRender(bool full)
             longName = hexifyNodeNum(nodeNum);
         }
 
-        // -- Distance --
-        if (card->distanceMeters != CardInfo::DISTANCE_UNKNOWN)
-            distance = localizeDistance(card->distanceMeters);
+        // -- Distance and direction --
+        // Worked out from the current positions each time we draw, so they stay right as either of us moves.
+        // Direction is a compass bearing (north is up): the T-Deck Pro has no magnetometer to know which way it faces
+        int16_t bearingDeg = -1;
+        {
+            const meshtastic_NodeInfoLite *ourNode = nodeDB->getMeshNode(nodeDB->getNodeNum());
+            meshtastic_PositionLite ourPos, theirPos;
+            if (nodeNum != nodeDB->getNodeNum() && nodeDB->hasValidPosition(node) && nodeDB->hasValidPosition(ourNode) &&
+                nodeDB->copyNodePosition(ourNode->num, ourPos) && nodeDB->copyNodePosition(nodeNum, theirPos)) {
+                const double ourLat = ourPos.latitude_i * 1e-7, ourLon = ourPos.longitude_i * 1e-7;
+                const double theirLat = theirPos.latitude_i * 1e-7, theirLon = theirPos.longitude_i * 1e-7;
+                distance = localizeDistance((uint32_t)GeoCoord::latLongToMeter(theirLat, theirLon, ourLat, ourLon));
+                float deg = GeoCoord::bearing(ourLat, ourLon, theirLat, theirLon) * 180.0f / (float)M_PI;
+                if (deg < 0)
+                    deg += 360.0f;
+                bearingDeg = (int16_t)lroundf(deg) % 360;
+            } else if (card->distanceMeters != CardInfo::DISTANCE_UNKNOWN)
+                distance = localizeDistance(card->distanceMeters);
+        }
 
         // Draw the info
         // ====================================
@@ -245,10 +278,23 @@ void InkHUD::NodeListApplet::onRender(bool full)
         setFont(fontSmall);
         uint16_t rightContentW = 0;
 
-        // Bottom row right: distance.
+        // Bottom row right: arrow toward the node, compass point, distance (e.g. "> NE 12km")
         if (!distance.empty()) {
-            rightContentW = std::max(rightContentW, getTextWidth(distance));
-            printAt(width() - 1, lineBY, distance, RIGHT, MIDDLE);
+            std::string label = distance;
+            if (bearingDeg >= 0) {
+                static const char *const points[8] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+                label = std::string(points[((bearingDeg + 22) / 45) % 8]) + " " + distance;
+            }
+            const uint16_t labelW = getTextWidth(label);
+            printAt(width() - 1, lineBY, label, RIGHT, MIDDLE);
+            uint16_t used = labelW;
+            if (bearingDeg >= 0) {
+                const int16_t r = std::max<int16_t>(4, (fontSmall.lineHeight() / 2) - 1);
+                const int16_t cx = (int16_t)width() - 1 - (int16_t)labelW - 3 - r;
+                drawBearingArrow(cx, lineBY, r, bearingDeg);
+                used += 3 + (2 * r) + 1;
+            }
+            rightContentW = std::max(rightContentW, used);
         }
 
         // Top row right: direct-link signal only.

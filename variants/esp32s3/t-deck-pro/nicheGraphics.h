@@ -36,7 +36,8 @@ void setupNicheGraphics()
     InkHUD::Applet::fontMedium = FREESANS_12PT_WIN1253;
     InkHUD::Applet::fontSmall = FREESANS_9PT_WIN1253;
     auto &settings = inkhud->persistence->settings;
-    settings.userTiles.maxCount = 2;
+    // One full-screen panel: no split layouts (removes the "Layout" menu item)
+    settings.userTiles.maxCount = 1;
     settings.userTiles.count = 1;
     settings.rotation = 0;
     settings.optionalFeatures.batteryIcon = true;

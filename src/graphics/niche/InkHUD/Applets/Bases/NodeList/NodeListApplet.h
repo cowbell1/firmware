@@ -46,6 +46,10 @@ class NodeListApplet : public Applet, public MeshModule
   public:
     NodeListApplet(const char *name);
 
+  protected:
+    void drawBearingArrow(int16_t cx, int16_t cy, int16_t r, int16_t bearingDeg);
+
+  public:
     void onRender(bool full) override;
     void onNavUp() override;
     void onNavDown() override;
