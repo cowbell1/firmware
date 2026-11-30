@@ -11,7 +11,7 @@
 // Applets
 #include "graphics/niche/InkHUD/Applets/Bases/Map/SDMapTiles.h"
 #include "graphics/niche/InkHUD/Applets/User/AllMessage/AllMessageApplet.h"
-#include "graphics/niche/InkHUD/Applets/User/DM/DMApplet.h"
+#include "graphics/niche/InkHUD/Applets/User/Conversations/ConversationsApplet.h"
 #include "graphics/niche/InkHUD/Applets/User/FavoritesMap/FavoritesMapApplet.h"
 #include "graphics/niche/InkHUD/Applets/User/Heard/HeardApplet.h"
 #include "graphics/niche/InkHUD/Applets/User/Home/HomeApplet.h"
@@ -52,7 +52,7 @@ void setupNicheGraphics()
 
     inkhud->addApplet("All Messages", new InkHUD::AllMessageApplet, false,
                       false); // Not Active, not autoshown
-    inkhud->addApplet("DMs", new InkHUD::DMApplet, true,
+    inkhud->addApplet("DMs", new InkHUD::ConversationsApplet, true,
                       true); // Activated, Autoshown
     inkhud->addApplet("Channel 0", new InkHUD::ThreadedMessageApplet(0), true,
                       true); // Activated, Autoshown

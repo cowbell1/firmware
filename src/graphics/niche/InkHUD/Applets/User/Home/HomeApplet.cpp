@@ -13,6 +13,9 @@
 
 #include <cmath>
 #include <cstring>
+#ifdef ARCH_ESP32
+#include <esp_system.h>
+#endif
 
 using namespace NicheGraphics;
 
@@ -139,6 +142,14 @@ void InkHUD::HomeApplet::onRender(bool full)
     // -- Footer: our position --
     setFont(fontSmall);
     const int16_t fy = height() - footerH() / 2;
+#ifdef ARCH_ESP32
+    // For a while after an unexpected restart, say what it was (photo-friendly diagnosis)
+    const char *restart = unexpectedRestartReason();
+    if (restart && millis() < 10 * 60 * 1000UL) {
+        printAt(w / 2, fy, std::string("Restarted: ") + restart, CENTER, MIDDLE);
+        return;
+    }
+#endif
     std::string pos = "No position";
     const meshtastic_NodeInfoLite *us = nodeDB->getMeshNode(nodeDB->getNodeNum());
     meshtastic_PositionLite p;
@@ -150,6 +161,26 @@ void InkHUD::HomeApplet::onRender(bool full)
     }
     printAt(w / 2, fy, pos, CENTER, MIDDLE);
 }
+
+#ifdef ARCH_ESP32
+// Why the last restart happened, if it was not a normal power-on, wake or software reboot
+const char *InkHUD::HomeApplet::unexpectedRestartReason()
+{
+    switch (esp_reset_reason()) {
+    case ESP_RST_PANIC:
+        return "crash";
+    case ESP_RST_INT_WDT:
+        return "hang (int wdt)";
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT:
+        return "hang (wdt)";
+    case ESP_RST_BROWNOUT:
+        return "low power";
+    default:
+        return nullptr;
+    }
+}
+#endif
 
 void InkHUD::HomeApplet::open(uint8_t i)
 {

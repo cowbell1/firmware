@@ -40,6 +40,9 @@ class MenuApplet : public SystemApplet, public concurrency::OSThread
 
     void show(Tile *t); // Open the menu, onto a user tile
     void showNodeActions(Tile *t, NodeNum node); // Open the menu on a node's actions (tapped in a node list)
+    // Open the keyboard text box over a user tile, to send to a node (DM) or a channel (dest = broadcast).
+    // first: the key that was typed to start it, or 0
+    void compose(Tile *t, NodeNum dest, uint8_t channel, const std::string &label, char first = 0);
     void setStartPage(MenuPage page);
 
   protected:
@@ -48,6 +51,7 @@ class MenuApplet : public SystemApplet, public concurrency::OSThread
     int32_t runOnce() override;
 
     void execute(MenuItem item);  // Perform the MenuAction associated with a MenuItem, if any
+    void startCompose(NodeNum dest, uint8_t channel, const std::string &label, char first, bool exitOnCancel);
     void showPage(MenuPage page); // Load and display a MenuPage
 
     void populateSendPage();           // Dynamically create MenuItems including canned messages
@@ -91,8 +95,13 @@ class MenuApplet : public SystemApplet, public concurrency::OSThread
     bool bluetoothOn = false; // Phone app link
     bool imperialUnits = false;
     NodeNum actionNode = 0; // Node chosen from a list, for the NODE_* pages
-    NodeNum dmTarget = 0;
-    uint8_t showAppletAfterExit = 0; // 1-based user applet index to open when the menu closes (0 = none)   // Free text typed from NODE_ACTIONS goes straight to this node
+    // Text box opened to send straight to one destination (from node actions, DMs or chat)
+    bool composing = false;
+    bool composeExitOnCancel = false; // Opened from a conversation: cancelling returns to it
+    NodeNum composeDest = 0;
+    uint8_t composeChannel = 0;
+    std::string composeLabel; // "To: ..." shown above the text box
+    uint8_t showAppletAfterExit = 0; // 1-based user applet index to open when the menu closes (0 = none)
 
     // Recents menu checkbox state (derived from settings.recentlyActiveSeconds)
     static constexpr uint8_t RECENTS_COUNT = 6;

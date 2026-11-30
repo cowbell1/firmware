@@ -1156,6 +1156,8 @@ void Power::shutdown()
 #endif
 }
 
+uint16_t lowBatteryShutdownMv = 0; // Non-zero once a low battery has triggered deep sleep
+
 // Consecutive readings only: a battery-less board's floating divider drifts in and out of the
 // "battery present" window, and a count that survived the gaps would deep-sleep a USB-powered node.
 bool updateLowVoltageCounter(uint8_t &counter, bool hasBattery, bool hasUsb, uint16_t battMv, uint16_t cutoffMv)
@@ -1311,6 +1313,7 @@ void Power::readPowerStatus()
             LOG_DEBUG("Low voltage counter: %d/%d", low_voltage_counter, LOW_VOLTAGE_READINGS_BEFORE_SHUTDOWN);
         if (shutdownNow) {
             LOG_INFO("Low voltage detected, trigger deep sleep");
+            lowBatteryShutdownMv = batteryLevel->getBattVoltage(); // Shown on the powered-off screen
             powerFSM.trigger(EVENT_LOW_BATTERY);
         }
     }

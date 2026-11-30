@@ -27,6 +27,9 @@ class HomeApplet : public Applet, public concurrency::OSThread
     bool onTouchPoint(uint16_t x, uint16_t y, bool longPress) override;
 
   protected:
+#ifdef ARCH_ESP32
+    static const char *unexpectedRestartReason();
+#endif
     int32_t runOnce() override;
 
   private:

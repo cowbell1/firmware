@@ -44,6 +44,10 @@ class ThreadedMessageApplet : public Applet, public SinglePortModule
     void onNavUp() override;   // Older messages
     void onNavDown() override; // Newer messages
     ProcessMessage handleReceived(const meshtastic_MeshPacket &mp) override;
+#ifdef INKHUD_NAVBAR
+    bool onKeyChar(char c) override;                                  // Typing starts a message to the channel
+    bool onTouchPoint(uint16_t x, uint16_t y, bool longPress) override; // Tap the bar at the bottom to type
+#endif
 
     bool approveNotification(Notification &n) override; // Which notifications to suppress
 
@@ -55,6 +59,8 @@ class ThreadedMessageApplet : public Applet, public SinglePortModule
   private:
     size_t countChannelMessages();
     void scrollBy(int delta);
+    uint16_t replyBarHeight(); // 0 when there is no reply bar
+    void openCompose(char first);
 
     size_t scrollOffset = 0; // Newest messages of this channel skipped, to show older ones
 };

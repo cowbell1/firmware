@@ -128,26 +128,19 @@ bool InkHUD::NodesApplet::onKeyChar(char c)
     return true;
 }
 
-// Long-press a node to add it to friends (or take it off)
-// Tap a node: its actions (message, friend, track, hardware). Long-press: quick friend toggle
+// Tap (or hold) a node: its actions (message, friend, track, hardware)
+// No quick friend toggle on long-press: too easy to unfriend by accident
 bool InkHUD::NodesApplet::onTouchPoint(uint16_t x, uint16_t y, bool longPress)
 {
     (void)x;
+    (void)longPress;
     const int16_t i = cardIndexAt(y);
     if (i < 0)
         return false;
-    const uint32_t num = cards.at(i).nodeNum;
-    if (!longPress) {
-        auto *menu = static_cast<MenuApplet *>(inkhud->getSystemApplet("Menu"));
-        if (!menu || !getTile())
-            return false;
-        menu->showNodeActions(getTile(), num);
-        return true;
-    }
-    nodeDB->set_favorite(!nodeDB->isFavorite(num), num);
-    if (friendsOnly)
-        rebuild();
-    requestUpdate(Drivers::EInk::UpdateTypes::FAST);
+    auto *menu = static_cast<MenuApplet *>(inkhud->getSystemApplet("Menu"));
+    if (!menu || !getTile())
+        return false;
+    menu->showNodeActions(getTile(), cards.at(i).nodeNum);
     return true;
 }
 
@@ -157,7 +150,7 @@ std::string InkHUD::NodesApplet::getHeaderText()
         return "Find: " + query + "_ (" + to_string(cards.size()) + ")";
     // Kept short: the battery icon sits at the right end of the header
     if (friendsOnly)
-        return cards.empty() ? "Friends: hold a node" : "Friends: " + to_string(cards.size());
+        return cards.empty() ? "Friends: none yet" : "Friends: " + to_string(cards.size());
     return to_string(cards.size()) + " nodes - type to find";
 }
 

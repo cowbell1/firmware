@@ -6,6 +6,8 @@
 
 using namespace NicheGraphics;
 
+extern uint16_t lowBatteryShutdownMv; // Power.cpp
+
 InkHUD::LogoApplet::LogoApplet() : concurrency::OSThread("LogoApplet")
 {
     OSThread::setIntervalFromNow(8 * 1000UL);
@@ -154,6 +156,15 @@ void InkHUD::LogoApplet::onShutdown()
     textRight = "";
     textTitle = parseShortName(ourNode);
     fontTitle = fontMedium;
+#ifdef INKHUD_NAVBAR
+    // Say why we powered off: a shutdown nobody asked for is otherwise indistinguishable from a freeze
+    if (lowBatteryShutdownMv) {
+        char buf[32];
+        snprintf(buf, sizeof(buf), "Low battery %u.%02uV", lowBatteryShutdownMv / 1000, (lowBatteryShutdownMv % 1000) / 10);
+        textLeft = buf;
+    } else
+        textLeft = "Powered off";
+#endif
 
     // This is then drawn by InkHUD::Events::onShutdown, with a blocking FULL update, after InkHUD's flash write is complete
 }

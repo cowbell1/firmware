@@ -3,7 +3,7 @@
 /*
 
 All known nodes (or only friends), most recently heard first.
-Type on the keyboard to search by name. Long-press a node to add or remove it as a friend (favorite).
+Type on the keyboard to search by name. Tap a node for its actions (message, friend, track, hardware).
 Most of the drawing is done by the InkHUD::NodeListApplet base class.
 
 */

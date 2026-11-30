@@ -4,6 +4,9 @@
 
 #include "gps/RTC.h"
 #include "mesh/NodeDB.h"
+#ifdef INKHUD_NAVBAR
+#include "graphics/niche/InkHUD/Applets/System/Menu/MenuApplet.h"
+#endif
 
 #include <algorithm>
 
@@ -40,10 +43,20 @@ void InkHUD::ThreadedMessageApplet::onRender(bool full)
     // Draw each message
     // ==================
 
+    // Reply bar along the bottom (touch + keyboard devices)
+    const uint16_t barH = replyBarHeight();
+    if (barH) {
+        const int16_t barT = height() - barH;
+        setFont(fontSmall);
+        drawRoundRect(1, barT + 2, width() - 2, barH - 3, 5, BLACK);
+        drawRoundRect(2, barT + 3, width() - 4, barH - 5, 4, BLACK);
+        printAt(10, barT + 2 + (barH - 3) / 2, "Type to send...", LEFT, MIDDLE);
+    }
+
     // Restrict drawing area
     // - don't overdraw the header
     // - small gap below divider
-    setCrop(0, dividerY + 2, width(), height() - (dividerY + 2));
+    setCrop(0, dividerY + 2, width(), height() - barH - (dividerY + 2));
 
     // Set padding
     // - separates text from the vertical line which marks its edge
@@ -52,7 +65,7 @@ void InkHUD::ThreadedMessageApplet::onRender(bool full)
     const int16_t msgR = (width() - 1) - padW;
     const uint16_t msgW = (msgR - msgL) + 1;
 
-    int16_t msgB = height() - 1; // Vertical cursor for drawing. Messages are bottom-aligned to this value.
+    int16_t msgB = height() - 1 - (barH ? barH + 2 : 0); // Vertical cursor for drawing. Messages are bottom-aligned to this value.
 
     // Iterate the global store newest-first, showing only broadcast messages on our channel
     const auto &allMessages = messageStore.getLiveMessages();
@@ -213,6 +226,53 @@ void InkHUD::ThreadedMessageApplet::onNavDown()
 {
     scrollBy(-1);
 }
+
+uint16_t InkHUD::ThreadedMessageApplet::replyBarHeight()
+{
+#ifdef INKHUD_NAVBAR
+    return fontSmall.lineHeight() + 10;
+#else
+    return 0;
+#endif
+}
+
+void InkHUD::ThreadedMessageApplet::openCompose(char first)
+{
+#ifdef INKHUD_NAVBAR
+    auto *menu = static_cast<MenuApplet *>(inkhud->getSystemApplet("Menu"));
+    if (!menu || !getTile())
+        return;
+    scrollOffset = 0; // Our message shows at the bottom
+    std::string label = "To: Channel " + to_string(channelIndex);
+    if (!channels.isDefaultChannel(channelIndex) && channels.getByIndex(channelIndex).settings.name[0])
+        label = std::string("To: ") + channels.getByIndex(channelIndex).settings.name;
+    menu->compose(getTile(), NODENUM_BROADCAST, channelIndex, label, first);
+#else
+    (void)first;
+#endif
+}
+
+#ifdef INKHUD_NAVBAR
+bool InkHUD::ThreadedMessageApplet::onKeyChar(char c)
+{
+    if (c >= 0x20 && c < 0x7F) {
+        openCompose(c);
+        return true;
+    }
+    return false;
+}
+
+bool InkHUD::ThreadedMessageApplet::onTouchPoint(uint16_t x, uint16_t y, bool longPress)
+{
+    (void)x;
+    (void)longPress;
+    Tile *t = getTile();
+    if (!t || y < t->getTop() || (int16_t)y - t->getTop() < (int16_t)(height() - replyBarHeight()))
+        return false;
+    openCompose(0);
+    return true;
+}
+#endif
 
 // Code which runs when the applet begins running
 // This might happen at boot, or if user enables the applet at run-time, via the menu

@@ -320,6 +320,30 @@ void InkHUD::MenuApplet::showNodeActions(Tile *t, NodeNum node)
     requestUpdate(Drivers::EInk::UpdateTypes::FAST);
 }
 
+void InkHUD::MenuApplet::compose(Tile *t, NodeNum dest, uint8_t channel, const std::string &label, char first)
+{
+    show(t);
+    startCompose(dest, channel, label, first, true);
+    requestUpdate(Drivers::EInk::UpdateTypes::FAST);
+}
+
+void InkHUD::MenuApplet::startCompose(NodeNum dest, uint8_t channel, const std::string &label, char first, bool exitOnCancel)
+{
+    composing = true;
+    composeExitOnCancel = exitOnCancel;
+    composeDest = dest;
+    composeChannel = channel;
+    composeLabel = label;
+    OSThread::enabled = false;
+    handleFreeText = true;
+    cm.freeTextItem.rawText.erase();
+    if (first >= 0x20 && first < 0x7F && first != ' ')
+        cm.freeTextItem.rawText += first;
+    freeTextMode = true;
+    if (supportsFreeTextKeyboard(inkhud, settings))
+        inkhud->openKeyboard();
+}
+
 void InkHUD::MenuApplet::show(Tile *t)
 {
     // Remember who *really* owns this tile
@@ -826,15 +850,11 @@ void InkHUD::MenuApplet::execute(MenuItem item)
     }
 
     // Node actions
-    case NODE_MESSAGE:
-        dmTarget = actionNode;
-        OSThread::enabled = false;
-        handleFreeText = true;
-        cm.freeTextItem.rawText.erase();
-        freeTextMode = true;
-        if (supportsFreeTextKeyboard(inkhud, settings))
-            inkhud->openKeyboard();
+    case NODE_MESSAGE: {
+        meshtastic_NodeInfoLite *node = nodeDB->getMeshNode(actionNode);
+        startCompose(actionNode, 0, "To: " + (node ? parseShortName(node) : hexifyNodeNum(actionNode)), 0, false);
         break;
+    }
 
     case NODE_TOGGLE_FRIEND:
         nodeDB->set_favorite(!nodeDB->isFavorite(actionNode), actionNode);
@@ -1510,7 +1530,8 @@ void InkHUD::MenuApplet::showPage(MenuPage page)
             items.push_back(MenuItem("Share My Location", MenuAction::TOGGLE_SHARE_LOCATION, MenuPage::OPTIONS, &shareLocation));
             // Phone app link. Changing it reboots the device
             bluetoothOn = config.bluetooth.enabled;
-            items.push_back(MenuItem("Bluetooth (phone app)", MenuAction::TOGGLE_BLUETOOTH, MenuPage::EXIT, &bluetoothOn));
+            items.push_back(MenuItem(bluetoothOn ? "Phone Bluetooth: ON" : "Phone Bluetooth: OFF", MenuAction::TOGGLE_BLUETOOTH,
+                                     MenuPage::EXIT, &bluetoothOn));
             okToMqtt = config.lora.config_ok_to_mqtt;
             items.push_back(MenuItem("Allow MQTT", MenuAction::TOGGLE_OK_TO_MQTT, MenuPage::OPTIONS, &okToMqtt));
             nodeConfigLabels.reserve(4);
@@ -2346,6 +2367,10 @@ void InkHUD::MenuApplet::onRender(bool full)
 {
     // Free text mode draws a text input field and skips the normal rendering
     if (freeTextMode) {
+        if (composing) {
+            setFont(fontSmall);
+            printAt(2, 0, composeLabel, LEFT, TOP);
+        }
         drawInputField(0, fontSmall.lineHeight(), X(1.0), Y(1.0) - fontSmall.lineHeight() - 1, cm.freeTextItem.rawText);
         return;
     }
@@ -2798,11 +2823,12 @@ void InkHUD::MenuApplet::onFreeTextDone()
     handleFreeText = false;
     freeTextMode = false;
 
-    if (dmTarget) {
-        // Message typed from a node's actions: send it straight to that node
+    if (composing) {
+        // Text box opened for one destination: send straight there
         if (!cm.freeTextItem.rawText.empty())
-            sendText(dmTarget, 0, cm.freeTextItem.rawText.c_str());
-        dmTarget = 0;
+            sendText(composeDest, composeChannel, cm.freeTextItem.rawText.c_str());
+        composing = false;
+        cm.freeTextItem.rawText.erase();
         showPage(MenuPage::EXIT);
     } else if (!cm.freeTextItem.rawText.empty()) {
         cm.selectedMessageItem = &cm.freeTextItem;
@@ -2822,7 +2848,12 @@ void InkHUD::MenuApplet::onFreeTextCancel()
 
     // Clear the free text message
     cm.freeTextItem.rawText.erase();
-    dmTarget = 0;
+    const bool exitMenu = composing && composeExitOnCancel;
+    composing = false;
+    if (exitMenu) {
+        showPage(MenuPage::EXIT); // Back to the conversation it was opened from
+        return;
+    }
 
     requestUpdate(Drivers::EInk::UpdateTypes::FAST);
 }
@@ -3228,6 +3259,10 @@ void InkHUD::MenuApplet::sendText(NodeNum dest, ChannelIndex channel, const char
     }
 
     LOG_INFO("Send message id=%d, dest=%x, msg=%.*s", p->id, p->to, p->decoded.payload.size, p->decoded.payload.bytes);
+
+    // Keep our side of a DM conversation. (Channel messages loop back to the chat screen, which stores them)
+    if (!isBroadcast(dest))
+        messageStore.tryAddFromPacket(*p);
 
     service->sendToMesh(p, RX_SRC_LOCAL, true); // Send to mesh, cc to phone
 }
