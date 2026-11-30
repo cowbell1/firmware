@@ -9,6 +9,7 @@
 #include "./Applets/System/Keyboard/KeyboardApplet.h"
 #include "./Applets/System/Logo/LogoApplet.h"
 #include "./Applets/System/Menu/MenuApplet.h"
+#include "./Applets/System/NavBar/NavBarApplet.h"
 #include "./Applets/System/Notification/NotificationApplet.h"
 #include "./Applets/System/Notification/TouchStatusApplet.h"
 #include "./Applets/System/Pairing/PairingApplet.h"
@@ -607,6 +608,11 @@ void InkHUD::WindowManager::createSystemApplets()
     // Battery and notifications *behind* the menu
     addSystemApplet("Notification", new NotificationApplet, new Tile);
     addSystemApplet("BatteryIcon", new BatteryIconApplet, new Tile);
+#ifdef INKHUD_NAVBAR
+    // Bottom navigation bar. Added before TouchStatus, which draws over the same strip while touch is off
+    if (inkhud->hasTouchEnabledProvider())
+        addSystemApplet("NavBar", new NavBarApplet, new Tile);
+#endif
     if (inkhud->hasTouchEnabledProvider())
         addSystemApplet("TouchStatus", new TouchStatusApplet, new Tile);
 
@@ -616,6 +622,13 @@ void InkHUD::WindowManager::createSystemApplets()
     // System applets are always active
     for (SystemApplet *sa : inkhud->systemApplets)
         sa->activate();
+
+#ifdef INKHUD_NAVBAR
+    if (SystemApplet *nav = inkhud->getSystemApplet("NavBar")) {
+        inkhud->bottomInset = NavBarApplet::HEIGHT;
+        nav->bringToForeground();
+    }
+#endif
 }
 
 // Set the position and size of most system applets
@@ -647,6 +660,11 @@ void InkHUD::WindowManager::placeSystemTiles()
                     1,                                      // y
                     batteryIconWidth + 1,                   // width
                     batteryIconHeight + 2);                 // height
+
+#ifdef INKHUD_NAVBAR
+    if (SystemApplet *nav = inkhud->getSystemApplet("NavBar"))
+        nav->getTile()->setRegion(0, inkhud->height() - NavBarApplet::HEIGHT, inkhud->width(), NavBarApplet::HEIGHT);
+#endif
 
     if (inkhud->hasTouchEnabledProvider()) {
         const uint16_t touchStatusH = Applet::fontSmall.lineHeight() + 4;

@@ -374,6 +374,17 @@ void InkHUD::Events::onTouchTap(uint16_t x, uint16_t y, bool longPress)
         suppressTouchTapUntilMs = 0;
     }
 
+#ifdef INKHUD_NAVBAR
+    // The navigation bar works from any screen, even with the menu or app grid open
+    if (SystemApplet *nav = inkhud->getSystemApplet("NavBar")) {
+        if (nav->isForeground() && nav->onTouchPoint(x, y, longPress)) {
+            noteInkHUDUserInteraction();
+            playChirp();
+            return;
+        }
+    }
+#endif
+
     // Give system applets (menu, keyboard, etc) first chance to consume direct touch input.
     for (SystemApplet *sa : inkhud->systemApplets) {
         if (sa->handleInput && sa->onTouchPoint(x, y, longPress)) {

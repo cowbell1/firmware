@@ -56,7 +56,7 @@ InkHUD::Tile::Tile(int16_t left, int16_t top, uint16_t width, uint16_t height)
 void InkHUD::Tile::setRegion(uint8_t userTileCount, uint8_t tileIndex)
 {
     uint16_t displayWidth = inkhud->width();
-    uint16_t displayHeight = inkhud->height();
+    uint16_t displayHeight = inkhud->height() - inkhud->bottomInset;
 
     bool landscape = displayWidth > displayHeight;
 

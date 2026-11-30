@@ -111,6 +111,7 @@ class InkHUD
 
     // Set by an input source that detected a physical keyboard at runtime: the on-screen keyboard is never shown
     bool physicalKeyboard = false;
+    uint16_t bottomInset = 0; // Pixels reserved at the bottom edge (navigation bar); user tiles sit above it
 
     // Updating the display
     // - called by various InkHUD components

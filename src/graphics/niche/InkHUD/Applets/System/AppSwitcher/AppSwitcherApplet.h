@@ -13,6 +13,9 @@ namespace NicheGraphics::InkHUD
 
 class Tile;
 
+// Icon for a user applet, by name (shared with the navigation bar)
+const uint64_t *appletIconForName(const char *name);
+
 class AppSwitcherApplet : public SystemApplet
 {
   public:

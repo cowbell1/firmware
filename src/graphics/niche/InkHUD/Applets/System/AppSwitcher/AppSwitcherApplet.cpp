@@ -218,6 +218,11 @@ IconKind iconKindForAppletName(const char *name)
 
 } // namespace
 
+const uint64_t *InkHUD::appletIconForName(const char *name)
+{
+    return iconBitmapForKind(iconKindForAppletName(name));
+}
+
 InkHUD::AppSwitcherApplet::AppSwitcherApplet()
 {
     alwaysRender = true;

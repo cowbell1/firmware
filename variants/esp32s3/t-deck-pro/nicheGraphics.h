@@ -31,9 +31,10 @@ void setupNicheGraphics()
     auto *inkhud = InkHUD::InkHUD::getInstance();
     inkhud->setDriver(driver);
     inkhud->setDisplayResilience(7, 1.5);
-    InkHUD::Applet::fontLarge = FREESANS_12PT_WIN1253;
-    InkHUD::Applet::fontMedium = FREESANS_9PT_WIN1253;
-    InkHUD::Applet::fontSmall = FREESANS_6PT_WIN1253;
+    // Larger type than the InkHUD defaults: easier to read on the 3.1" panel
+    InkHUD::Applet::fontLarge = FREESANS_18PT_WIN1253;
+    InkHUD::Applet::fontMedium = FREESANS_12PT_WIN1253;
+    InkHUD::Applet::fontSmall = FREESANS_9PT_WIN1253;
     auto &settings = inkhud->persistence->settings;
     settings.userTiles.maxCount = 2;
     settings.userTiles.count = 1;
