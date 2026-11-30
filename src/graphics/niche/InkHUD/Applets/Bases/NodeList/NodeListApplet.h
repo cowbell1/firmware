@@ -62,6 +62,9 @@ class NodeListApplet : public Applet, public MeshModule
     virtual std::string getHeaderText() = 0;   // Ask derived class what the applet's title should be
 
     uint8_t maxCards(); // Max number of cards which could ever fit on screen
+    uint8_t cardsPerPage();            // Cards visible at once
+    int16_t cardIndexAt(uint16_t y);   // Card under an absolute display y, or -1
+    void resetScroll();                // Back to the top of the list
 
     std::deque<CardInfo> cards; // Cards to be rendered. Derived applet fills this.
 

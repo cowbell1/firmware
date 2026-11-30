@@ -104,6 +104,13 @@ class Applet : public GFX
     virtual void onFreeText(char c) {}
     virtual void onFreeTextDone() {}
     virtual void onFreeTextCancel() {}
+    // A key typed on a physical keyboard while no text entry is open ('\b' = backspace, 0x1B = cancel).
+    // Return true if consumed.
+    virtual bool onKeyChar(char c)
+    {
+        (void)c;
+        return false;
+    }
     // Absolute display-space touch point, for touch-friendly UI interactions.
     // Return true if consumed.
     virtual bool onTouchPoint(uint16_t x, uint16_t y, bool longPress)

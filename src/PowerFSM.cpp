@@ -81,6 +81,11 @@ static void t5BacklightOffForSleep() {}
 static void t5BacklightWakeFromSleep() {}
 #endif
 
+// Variants may stretch the screen-on (and touch-on) timeout, e.g. T-Deck Pro InkHUD: x3
+#ifndef SCREEN_ON_TIMEOUT_SCALE
+#define SCREEN_ON_TIMEOUT_SCALE 1
+#endif
+
 static void screenOffForTimeout()
 {
 #ifdef T5_S3_EPAPER_PRO
@@ -482,10 +487,10 @@ void PowerFSM_setup()
 #endif
     {
         powerFSM.add_timed_transition(&stateON, &stateDARK,
-                                      Default::getConfiguredOrDefaultMs(config.display.screen_on_secs, default_screen_on_secs),
+                                      Default::getConfiguredOrDefaultMs(config.display.screen_on_secs, default_screen_on_secs) * SCREEN_ON_TIMEOUT_SCALE,
                                       NULL, "Screen-on timeout");
         powerFSM.add_timed_transition(&statePOWER, &stateDARK,
-                                      Default::getConfiguredOrDefaultMs(config.display.screen_on_secs, default_screen_on_secs),
+                                      Default::getConfiguredOrDefaultMs(config.display.screen_on_secs, default_screen_on_secs) * SCREEN_ON_TIMEOUT_SCALE,
                                       NULL, "Screen-on timeout");
     }
 

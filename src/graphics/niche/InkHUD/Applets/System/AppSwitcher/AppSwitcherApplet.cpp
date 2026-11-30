@@ -207,8 +207,10 @@ IconKind iconKindForAppletName(const char *name)
         return IconKind::POSITIONS;
     if (lower.find("recent") != std::string::npos)
         return IconKind::RECENTS;
-    if (lower.find("heard") != std::string::npos)
+    if (lower.find("heard") != std::string::npos || lower.find("node") != std::string::npos)
         return IconKind::HEARD;
+    if (lower.find("friend") != std::string::npos)
+        return IconKind::FAVORITES;
     if (lower.find("favorite") != std::string::npos)
         return IconKind::FAVORITES;
     if (lower == "steps")

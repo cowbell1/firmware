@@ -46,6 +46,14 @@ class TDeckProInkHUDInput : public Observer<const InputEvent *>
             systemHandlingInput |= applet->handleInput;
         }
 
+        // With no text entry open, keys go to the screen you're on first (typing to search the node list)
+        auto keyToApplet = [&](char c) {
+            if (typing || systemHandlingInput)
+                return false;
+            NicheGraphics::InkHUD::Applet *a = hud->getActiveApplet();
+            return a && a->onKeyChar(c);
+        };
+
         auto input = event->inputEvent;
         const input_broker_event directions[] = {INPUT_BROKER_UP, INPUT_BROKER_RIGHT, INPUT_BROKER_DOWN, INPUT_BROKER_LEFT};
         for (uint8_t i = 0; touch && i < 4; ++i) {
@@ -79,13 +87,13 @@ class TDeckProInkHUDInput : public Observer<const InputEvent *>
         case INPUT_BROKER_BACK:
             if (typing)
                 hud->freeText('\b');
-            else
+            else if (!keyToApplet('\b'))
                 hud->exitShort();
             break;
         case INPUT_BROKER_CANCEL:
             if (typing)
                 hud->freeTextCancel();
-            else
+            else if (!keyToApplet(0x1B))
                 hud->exitShort();
             break;
         case INPUT_BROKER_UP:
@@ -117,6 +125,8 @@ class TDeckProInkHUDInput : public Observer<const InputEvent *>
                 systemCommands.handleInputEvent(event);
             else if (typing && event->kbchar >= 0x20 && event->kbchar < 0x7F)
                 hud->freeText(event->kbchar);
+            else if (event->kbchar >= 0x20 && event->kbchar < 0x7F)
+                keyToApplet(event->kbchar);
             break;
         default:
             break;

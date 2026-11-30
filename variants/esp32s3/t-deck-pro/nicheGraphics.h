@@ -14,6 +14,7 @@
 #include "graphics/niche/InkHUD/Applets/User/DM/DMApplet.h"
 #include "graphics/niche/InkHUD/Applets/User/FavoritesMap/FavoritesMapApplet.h"
 #include "graphics/niche/InkHUD/Applets/User/Heard/HeardApplet.h"
+#include "graphics/niche/InkHUD/Applets/User/Nodes/NodesApplet.h"
 #include "graphics/niche/InkHUD/Applets/User/Positions/PositionsApplet.h"
 #include "graphics/niche/InkHUD/Applets/User/RecentsList/RecentsListApplet.h"
 #include "graphics/niche/InkHUD/Applets/User/ThreadedMessage/ThreadedMessageApplet.h"
@@ -63,10 +64,22 @@ void setupNicheGraphics()
                       false); // Activated, not autoshown
     inkhud->addApplet("Heard", new InkHUD::HeardApplet, true, false,
                       0); // Activated, not autoshown, default on tile 0
+    inkhud->addApplet("Nodes", new InkHUD::NodesApplet(false), true,
+                      false); // Activated, not autoshown. All nodes, searchable
+    inkhud->addApplet("Friends", new InkHUD::NodesApplet(true), true,
+                      false); // Activated, not autoshown. Favorites only
     inkhud->addApplet("Favorites Map", new InkHUD::FavoritesMapApplet, false,
                       false); // Not Active, not autoshown
 
     inkhud->begin();
+    // Saved settings from older firmware don't know the Nodes and Friends screens yet: switch them on
+    for (uint8_t i = 0; i < inkhud->userApplets.size(); i++) {
+        InkHUD::Applet *a = inkhud->userApplets.at(i);
+        if (a && (strcmp(a->name, "Nodes") == 0 || strcmp(a->name, "Friends") == 0) && !a->isActive()) {
+            settings.userApplets.active[i] = true;
+            a->activate();
+        }
+    }
     settings.optionalMenuItems.backlight = false;
     settings.joystick.enabled = false;
     settings.joystick.alignment = (4 - settings.rotation) % 4;

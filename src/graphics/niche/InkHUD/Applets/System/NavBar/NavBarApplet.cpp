@@ -25,7 +25,7 @@ const char *InkHUD::NavBarApplet::appletFor(Action a) const
     case Action::DMS:
         return "DMs";
     case Action::NODES:
-        return "Heard";
+        return "Nodes";
     case Action::MAP:
         return "Positions";
     default:

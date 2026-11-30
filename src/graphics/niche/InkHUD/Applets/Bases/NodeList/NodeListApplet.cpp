@@ -7,6 +7,8 @@
 
 #include "./NodeListApplet.h"
 
+#include "graphics/niche/InkHUD/Tile.h"
+
 using namespace NicheGraphics;
 
 InkHUD::NodeListApplet::NodeListApplet(const char *name) : MeshModule(name)
@@ -29,7 +31,7 @@ uint8_t InkHUD::NodeListApplet::maxScrollOffset()
 {
     const uint16_t top = cardsTop();
     const uint16_t fitting = (height() > top) ? std::max<uint16_t>((height() - top) / cardH, 1) : 1;
-    return cards.size() > fitting ? (uint8_t)(cards.size() - fitting) : 0;
+    return cards.size() > fitting ? (uint8_t)std::min<size_t>(cards.size() - fitting, 255) : 0;
 }
 
 void InkHUD::NodeListApplet::scrollBy(int8_t delta)
@@ -42,14 +44,40 @@ void InkHUD::NodeListApplet::scrollBy(int8_t delta)
     requestUpdate(Drivers::EInk::UpdateTypes::FAST);
 }
 
+// Cards that fit on screen at once
+uint8_t InkHUD::NodeListApplet::cardsPerPage()
+{
+    const uint16_t top = cardsTop();
+    return (height() > top) ? std::max<uint16_t>((height() - top) / cardH, 1) : 1;
+}
+
+// Swipes move a whole page at a time
 void InkHUD::NodeListApplet::onNavUp()
 {
-    scrollBy(-1);
+    scrollBy(-(int8_t)cardsPerPage());
 }
 
 void InkHUD::NodeListApplet::onNavDown()
 {
-    scrollBy(1);
+    scrollBy((int8_t)cardsPerPage());
+}
+
+void InkHUD::NodeListApplet::resetScroll()
+{
+    scrollOffset = 0;
+}
+
+// Which card (index into cards) is drawn at this absolute display y, or -1
+int16_t InkHUD::NodeListApplet::cardIndexAt(uint16_t y)
+{
+    Tile *t = getTile();
+    if (!t || y < t->getTop())
+        return -1;
+    const int16_t localY = (int16_t)y - (int16_t)t->getTop() - (int16_t)cardsTop();
+    if (localY < 0)
+        return -1;
+    const int16_t i = scrollOffset + (localY / cardH);
+    return (i < (int16_t)cards.size()) ? i : -1;
 }
 
 // Do we want to process this packet with handleReceived()?
@@ -273,6 +301,15 @@ void InkHUD::NodeListApplet::onRender(bool full)
         // Print the short name
         setFont(fontMedium);
         printAt(0, lineAY, shortName, LEFT, MIDDLE);
+
+        // Friends (favorites) get a small filled diamond after their short name
+        if (nodeInfoLiteIsFavorite(node)) {
+            const int16_t d = std::max<int16_t>(3, fontMedium.lineHeight() / 5);
+            const int16_t dx = getTextWidth(shortName) + 4 + d;
+            fillTriangle(dx - d, lineAY, dx, lineAY - d, dx + d, lineAY, BLACK);
+            fillTriangle(dx - d, lineAY, dx, lineAY + d, dx + d, lineAY, BLACK);
+            setFont(fontMedium);
+        }
 
         // Right-side labels and long name are rendered in small font.
         setFont(fontSmall);
