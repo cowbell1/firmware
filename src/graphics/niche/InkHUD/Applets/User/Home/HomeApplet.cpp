@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstring>
 #ifdef ARCH_ESP32
+#include <esp_sleep.h>
 #include <esp_system.h>
 #include <sdkconfig.h>
 #if __has_include("esp_core_dump.h")
@@ -166,6 +167,15 @@ void InkHUD::HomeApplet::onRender(bool full)
     const char *restart = unexpectedRestartReason();
     if (restart && millis() < 10 * 60 * 1000UL) {
         printAt(w / 2, fy, std::string("Restarted: ") + restart + " - tap", CENTER, MIDDLE);
+        return;
+    }
+    // Woken from Save & Shut Down: say by what, for a few minutes (a wake nobody asked for shows its cause)
+    if (esp_reset_reason() == ESP_RST_DEEPSLEEP && millis() < 3 * 60 * 1000UL) {
+        const esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
+        const char *by = cause == ESP_SLEEP_WAKEUP_EXT1 ? "button" : cause == ESP_SLEEP_WAKEUP_TIMER ? "timer" : "other";
+        char buf[32];
+        snprintf(buf, sizeof(buf), "Woke by: %s (%d)", by, (int)cause);
+        printAt(w / 2, fy, buf, CENTER, MIDDLE);
         return;
     }
 #endif

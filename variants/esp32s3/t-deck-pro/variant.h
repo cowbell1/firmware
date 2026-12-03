@@ -37,6 +37,9 @@ void tDeckProToggleBacklights();
 #define PIN_GPS_PPS 1
 
 #define BUTTON_PIN 0
+// Hold the side button line high in deep sleep. Left floating, it drifts low after a few minutes
+// and wakes the device from Save & Shut Down as if the button had been pressed
+#define BUTTON_NEED_PULLUP
 
 // vibration: V1.0's motor, or V1.1's DRV2605 enable; tDeckProSetVibration() drives either, and sleep turns it off
 #define PIN_VIBRATION 2
