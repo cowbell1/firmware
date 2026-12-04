@@ -1,0 +1,77 @@
+# Fork tool: build the InkHUD SD card map (Map/MapTile.bin) for an area from OpenStreetMap data.
+# Map data (c) OpenStreetMap contributors, ODbL.
+name: InkHUD map tiles
+
+on:
+  workflow_dispatch:
+    inputs:
+      bbox:
+        description: Area to cover, W,S,E,N in degrees
+        default: "-93.62,30.10,-93.08,30.53"
+      zooms:
+        description: Zoom levels, from-to
+        default: "10-16"
+      region:
+        description: Geofabrik extract containing the area
+        default: "north-america/us/louisiana"
+      previews:
+        description: "Previews in the log: zoom,lat,lon separated by spaces"
+        default: "11,30.33,-93.33 13,30.450,-93.432 15,30.449,-93.432 13,30.215,-93.215 15,30.226,-93.217 16,30.2265,-93.2175"
+
+permissions:
+  contents: read
+
+jobs:
+  tiles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: bin/inkhud_map_tiles.py
+          sparse-checkout-cone-mode: false
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq osmium-tool fonts-dejavu-core
+          pip install --quiet pillow lz4
+      - name: OpenStreetMap extract
+        env:
+          BBOX: ${{ inputs.bbox }}
+          REGION: ${{ inputs.region }}
+        run: |
+          set -e
+          echo "$BBOX" | grep -Eq '^-?[0-9.]+,-?[0-9.]+,-?[0-9.]+,-?[0-9.]+$' || { echo "bad bbox"; exit 1; }
+          echo "$REGION" | grep -Eq '^[a-z0-9/_-]+$' || { echo "bad region"; exit 1; }
+          curl -sSfL -o region.osm.pbf "https://download.geofabrik.de/${REGION}-latest.osm.pbf"
+          # A margin around the area, so the wide zoom levels are not cut off at its edge
+          WIDE=$(python3 -c "w,s,e,n=map(float,'$BBOX'.split(','));m=0.3;print(f'{w-m},{s-m},{e+m},{n+m}')")
+          osmium extract -b "$WIDE" region.osm.pbf -o area.osm.pbf --overwrite
+          osmium export area.osm.pbf -f geojsonseq -o area.geojsonseq --overwrite
+          ls -la area.geojsonseq
+      - name: Render tiles
+        env:
+          BBOX: ${{ inputs.bbox }}
+          ZOOMS: ${{ inputs.zooms }}
+        run: |
+          set -e
+          echo "$ZOOMS" | grep -Eq '^[0-9]+-[0-9]+$' || { echo "bad zooms"; exit 1; }
+          mkdir -p sd/Map
+          python3 -I bin/inkhud_map_tiles.py render --geojson area.geojsonseq --bbox="$BBOX" --zooms "$ZOOMS" --out sd/Map/MapTile.bin
+      - name: Previews (read back the way the firmware reads them)
+        env:
+          PREVIEWS: ${{ inputs.previews }}
+        run: |
+          set -e
+          i=0
+          for p in $PREVIEWS; do
+            echo "$p" | grep -Eq '^[0-9]+,-?[0-9.]+,-?[0-9.]+$' || continue
+            IFS=, read z lat lon <<< "$p"
+            i=$((i+1))
+            python3 -I bin/inkhud_map_tiles.py preview sd/Map/MapTile.bin --zoom "$z" --lat="$lat" --lon="$lon" --size 480 --out "preview$i-z$z.png" --b64
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SD-card-Map-folder
+          path: sd/
+          compression-level: 6
