@@ -3,6 +3,13 @@
 name: InkHUD map tiles
 
 on:
+  # Runs when the generator or this workflow changes on the work branch (defaults below),
+  # or by hand once this file is on the default branch
+  push:
+    branches: [iron-cypress-inkhud]
+    paths:
+      - bin/inkhud_map_tiles.py
+      - .github/workflows/inkhud_map_tiles.yml
   workflow_dispatch:
     inputs:
       bbox:
@@ -37,8 +44,8 @@ jobs:
           pip install --quiet pillow lz4
       - name: OpenStreetMap extract
         env:
-          BBOX: ${{ inputs.bbox }}
-          REGION: ${{ inputs.region }}
+          BBOX: ${{ inputs.bbox || '-93.62,30.10,-93.08,30.53' }}
+          REGION: ${{ inputs.region || 'north-america/us/louisiana' }}
         run: |
           set -e
           echo "$BBOX" | grep -Eq '^-?[0-9.]+,-?[0-9.]+,-?[0-9.]+,-?[0-9.]+$' || { echo "bad bbox"; exit 1; }
@@ -51,8 +58,8 @@ jobs:
           ls -la area.geojsonseq
       - name: Render tiles
         env:
-          BBOX: ${{ inputs.bbox }}
-          ZOOMS: ${{ inputs.zooms }}
+          BBOX: ${{ inputs.bbox || '-93.62,30.10,-93.08,30.53' }}
+          ZOOMS: ${{ inputs.zooms || '10-16' }}
         run: |
           set -e
           echo "$ZOOMS" | grep -Eq '^[0-9]+-[0-9]+$' || { echo "bad zooms"; exit 1; }
@@ -60,7 +67,7 @@ jobs:
           python3 -I bin/inkhud_map_tiles.py render --geojson area.geojsonseq --bbox="$BBOX" --zooms "$ZOOMS" --out sd/Map/MapTile.bin
       - name: Previews (read back the way the firmware reads them)
         env:
-          PREVIEWS: ${{ inputs.previews }}
+          PREVIEWS: ${{ inputs.previews || '11,30.33,-93.33 13,30.450,-93.432 15,30.449,-93.432 13,30.215,-93.215 15,30.226,-93.217 16,30.2265,-93.2175' }}
         run: |
           set -e
           i=0
