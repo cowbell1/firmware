@@ -14,7 +14,7 @@ on:
     inputs:
       bbox:
         description: Area to cover, W,S,E,N in degrees
-        default: "-93.62,30.10,-93.08,30.53"
+        default: "-93.50,30.08,-93.05,31.22"
       zooms:
         description: Zoom levels, from-to
         default: "10-16"
@@ -23,7 +23,7 @@ on:
         default: "north-america/us/louisiana"
       previews:
         description: "Previews in the log: zoom,lat,lon separated by spaces"
-        default: "11,30.33,-93.33 13,30.450,-93.432 15,30.449,-93.432 13,30.215,-93.215 15,30.226,-93.217 16,30.2265,-93.2175"
+        default: "10,30.65,-93.25 13,31.140,-93.262 15,31.1425,-93.2610 13,30.215,-93.215 15,30.226,-93.217 16,30.2265,-93.2175 14,30.846,-93.289"
 
 permissions:
   contents: read
@@ -46,7 +46,7 @@ jobs:
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
       - name: OpenStreetMap extract
         env:
-          BBOX: ${{ inputs.bbox || '-93.62,30.10,-93.08,30.53' }}
+          BBOX: ${{ inputs.bbox || '-93.50,30.08,-93.05,31.22' }}
           REGION: ${{ inputs.region || 'north-america/us/louisiana' }}
         run: |
           set -e
@@ -60,7 +60,7 @@ jobs:
           ls -la area.geojsonseq
       - name: Render tiles
         env:
-          BBOX: ${{ inputs.bbox || '-93.62,30.10,-93.08,30.53' }}
+          BBOX: ${{ inputs.bbox || '-93.50,30.08,-93.05,31.22' }}
           ZOOMS: ${{ inputs.zooms || '10-16' }}
         run: |
           set -e
@@ -69,7 +69,7 @@ jobs:
           python3 -I bin/inkhud_map_tiles.py render --geojson area.geojsonseq --bbox="$BBOX" --zooms "$ZOOMS" --out sd/Map/MapTile.bin
       - name: Previews (read back the way the firmware reads them)
         env:
-          PREVIEWS: ${{ inputs.previews || '11,30.33,-93.33 13,30.450,-93.432 15,30.449,-93.432 13,30.215,-93.215 15,30.226,-93.217 16,30.2265,-93.2175' }}
+          PREVIEWS: ${{ inputs.previews || '10,30.65,-93.25 13,31.140,-93.262 15,31.1425,-93.2610 13,30.215,-93.215 15,30.226,-93.217 16,30.2265,-93.2175 14,30.846,-93.289' }}
         run: |
           set -e
           i=0
