@@ -16,10 +16,8 @@
 #ifdef ARCH_ESP32
 #include <esp_sleep.h>
 #include <esp_system.h>
-#include <sdkconfig.h>
-#if __has_include("esp_core_dump.h")
-#include "esp_core_dump.h"
-#endif
+#include <esp32-hal.h>
+#include <esp_attr.h>
 #endif
 
 using namespace NicheGraphics;
@@ -31,9 +29,60 @@ const InkHUD::HomeApplet::Button InkHUD::HomeApplet::buttons[8] = {
     {"Apps", nullptr, "Apps"},              {"Menu", nullptr, "Menu"},
 };
 
+#ifdef ARCH_ESP32
+// Where the last crash or hang happened. The panic handler writes it to memory that survives the restart
+// (the prebuilt ESP-IDF libraries have core dumps switched off); Home shows it on the crash report screen
+namespace
+{
+constexpr uint32_t CRASH_MAGIC = 0xC0A5D0D1;
+struct CrashRecord {
+    uint32_t magic;
+    int32_t core;
+    uint32_t pc;
+    uint32_t len;
+    uint32_t corrupt;
+    uint32_t bt[12];
+    char reason[44];
+};
+RTC_NOINIT_ATTR CrashRecord crashRecord;
+
+void IRAM_ATTR onPanic(arduino_panic_info_t *info, void *)
+{
+    crashRecord.core = info->core;
+    crashRecord.pc = (uint32_t)info->pc;
+    crashRecord.len = info->backtrace_len < 12 ? info->backtrace_len : 12;
+    for (uint32_t i = 0; i < crashRecord.len; i++)
+        crashRecord.bt[i] = info->backtrace[i];
+    crashRecord.corrupt = info->backtrace_corrupt || info->backtrace_continues;
+    uint32_t i = 0;
+    for (const char *r = info->reason; r && *r && i < sizeof(crashRecord.reason) - 1; r++)
+        crashRecord.reason[i++] = *r;
+    crashRecord.reason[i] = 0;
+    crashRecord.magic = CRASH_MAGIC;
+}
+} // namespace
+
+InkHUD::HomeApplet::CrashInfo InkHUD::HomeApplet::lastCrash;
+#endif
+
 InkHUD::HomeApplet::HomeApplet() : concurrency::OSThread("HomeApplet")
 {
     OSThread::setIntervalFromNow(60 * 1000UL);
+#ifdef ARCH_ESP32
+    // Take the record from the previous run (once), then arm the handler for this one
+    if (crashRecord.magic == CRASH_MAGIC && crashRecord.len <= 12) {
+        lastCrash.valid = true;
+        lastCrash.core = crashRecord.core;
+        lastCrash.pc = crashRecord.pc;
+        lastCrash.len = crashRecord.len;
+        lastCrash.corrupt = crashRecord.corrupt;
+        memcpy(lastCrash.bt, crashRecord.bt, sizeof(lastCrash.bt));
+        memcpy(lastCrash.reason, crashRecord.reason, sizeof(lastCrash.reason));
+        lastCrash.reason[sizeof(lastCrash.reason) - 1] = 0;
+    }
+    crashRecord.magic = 0;
+    set_arduino_panic_handler(onPanic, nullptr);
+#endif
 }
 
 // Once a minute: keep the clock and counts current while the home screen is up
@@ -220,18 +269,16 @@ std::vector<std::string> InkHUD::HomeApplet::crashReport()
     const char *reason = unexpectedRestartReason();
     lines.push_back(std::string("Reason: ") + (reason ? reason : "none"));
     lines.push_back(std::string("Build: ") + optstr(APP_VERSION_SHORT));
-#if defined(CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH) && defined(CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF) && __has_include("esp_core_dump.h")
-    esp_core_dump_summary_t sum;
-    if (esp_core_dump_get_summary(&sum) == ESP_OK) {
+    if (lastCrash.valid) {
         char buf[48];
-        snprintf(buf, sizeof(buf), "Task: %.15s", sum.exc_task);
+        snprintf(buf, sizeof(buf), "%.40s", lastCrash.reason);
         lines.push_back(buf);
-        snprintf(buf, sizeof(buf), "PC: %08lx", (unsigned long)sum.exc_pc);
+        snprintf(buf, sizeof(buf), "Core %d  PC %08lx", (int)lastCrash.core, (unsigned long)lastCrash.pc);
         lines.push_back(buf);
         lines.push_back("Backtrace:");
         std::string row;
-        for (uint32_t i = 0; i < sum.exc_bt_info.depth && i < 12; i++) {
-            snprintf(buf, sizeof(buf), "%08lx", (unsigned long)sum.exc_bt_info.bt[i]);
+        for (uint32_t i = 0; i < lastCrash.len; i++) {
+            snprintf(buf, sizeof(buf), "%08lx", (unsigned long)lastCrash.bt[i]);
             row += (row.empty() ? "" : " ") + std::string(buf);
             if (row.size() > 20) { // Two addresses per line
                 lines.push_back(row);
@@ -240,13 +287,10 @@ std::vector<std::string> InkHUD::HomeApplet::crashReport()
         }
         if (!row.empty())
             lines.push_back(row);
-        if (sum.exc_bt_info.corrupted)
-            lines.push_back("(backtrace corrupted)");
+        if (lastCrash.corrupt)
+            lines.push_back("(backtrace cut short)");
     } else
-        lines.push_back("No crash dump saved");
-#else
-    lines.push_back("Crash dumps not enabled");
-#endif
+        lines.push_back("No crash details saved");
     return lines;
 }
 

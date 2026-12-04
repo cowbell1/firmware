@@ -35,6 +35,16 @@ class HomeApplet : public Applet, public concurrency::OSThread
     std::vector<std::string> crashReport(); // Lines for the crash detail screen
     void renderCrashReport();
     bool showingCrash = false;
+    struct CrashInfo {
+        bool valid = false;
+        int32_t core = 0;
+        uint32_t pc = 0;
+        uint32_t len = 0;
+        uint32_t corrupt = 0;
+        uint32_t bt[12] = {};
+        char reason[44] = {};
+    };
+    static CrashInfo lastCrash; // From the panic handler, on the run before this one
 #endif
     int32_t runOnce() override;
 
