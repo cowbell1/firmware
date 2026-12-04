@@ -23,6 +23,7 @@ import math
 import os
 import struct
 import sys
+import time
 from collections import defaultdict
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
@@ -434,25 +435,23 @@ def place_labels(feats, z):
 
 # ---------------------------------------------------------------- drawing
 def dashed(draw, pts, width, on, off, fill):
-    carry = 0.0
-    drawing = True
+    """Dash k covers distance [k * period, k * period + on] along the whole line"""
+    period = on + off
+    s0 = 0.0
     for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
         L = math.hypot(x1 - x0, y1 - y0)
-        if L == 0:
+        if L <= 0:
             continue
-        pos = 0.0
-        while pos < L:
-            seg = (on if drawing else off) - carry
-            end = min(L, pos + seg)
-            if drawing:
-                a, b = pos / L, end / L
-                draw.line([(x0 + (x1 - x0) * a, y0 + (y1 - y0) * a), (x0 + (x1 - x0) * b, y0 + (y1 - y0) * b)], fill=fill, width=width)
-            if end - pos < seg:
-                carry += end - pos
-            else:
-                carry = 0.0
-                drawing = not drawing
-            pos = end
+        s1 = s0 + L
+        k = int(s0 // period)
+        while k * period < s1:
+            a = max(s0, k * period)
+            b = min(s1, k * period + on)
+            if b > a:
+                ta, tb = (a - s0) / L, (b - s0) / L
+                draw.line([(x0 + (x1 - x0) * ta, y0 + (y1 - y0) * ta), (x0 + (x1 - x0) * tb, y0 + (y1 - y0) * tb)], fill=fill, width=width)
+            k += 1
+        s0 = s1
 
 
 def draw_label(img, lab, ox, oy):
@@ -579,8 +578,6 @@ def render_area(feats, cells, labels, z, tx0, ty0, ntx, nty, margin=96):
                         d.ellipse([x - r + 0.5, y - r + 0.5, x + r - 0.5, y + r - 0.5], fill=255)
     # Motorway / trunk fill: 50% dither so the big roads stand out
     if z >= 13:
-        dither = Image.new('L', (W, H), 255)
-        dd = dither.load()
         motor = Image.new('L', (W, H), 0)
         dmo = ImageDraw.Draw(motor)
         any_motor = False
@@ -591,11 +588,11 @@ def render_area(feats, cells, labels, z, tx0, ty0, ntx, nty, margin=96):
                     dmo.line(P(part), fill=255, width=max(1, st[1] - 2), joint='curve')
                     any_motor = True
         if any_motor:
-            bb = motor.getbbox()
-            if bb:
-                for y in range(bb[1], bb[3]):
-                    for x in range(bb[0] + ((y + bb[0] + ox + oy) & 1), bb[2], 2):
-                        dd[x, y] = 0
+            if motor.getbbox():
+                # Checkerboard, black where x + y + ox + oy is even (continuous across tiles)
+                rows = (bytes((0, 255)) * (W // 2 + 1), bytes((255, 0)) * (W // 2 + 1))
+                p = (ox + oy) & 1
+                dither = Image.frombytes('L', (W, H), b''.join(rows[(y + p) & 1][:W] for y in range(H)))
                 img.paste(dither, (0, 0), motor)
 
     # Labels last
@@ -708,6 +705,7 @@ def cmd_render(a):
     print('features:', dict(counts), flush=True)
     cells = index(feats)
     tiles_by_zoom = {}
+    t0 = time.time()
     for z in range(z0, z1 + 1):
         labels = place_labels(feats, z)
         x0, y0, x1, y1 = tile_range(bbox, z)
@@ -719,7 +717,7 @@ def cmd_render(a):
                 for key, img in render_area(feats, cells, labels, z, mx, my, ntx, nty).items():
                     tiles_by_zoom[z][key] = pack_tile(img)
                     n += 1
-        print(f'z{z}: {n} tiles, {len(labels)} labels', flush=True)
+        print(f'z{z}: {n} tiles, {len(labels)} labels, {time.time() - t0:.0f}s', flush=True)
     blocks, tile_count, data = write_map(a.out, tiles_by_zoom)
     print(f'wrote {a.out}: {blocks} blocks, {tile_count} tile slots, {data} bytes of tile data, '
           f'{os.path.getsize(a.out)} bytes total', flush=True)
