@@ -16,6 +16,8 @@ bool InkHUD::MapApplet::s_zoomLocked = false;
 int InkHUD::MapApplet::s_lockedZoom = -1;
 int InkHUD::MapApplet::s_lastRenderedZoom = -1;
 int InkHUD::MapApplet::s_autoFitZoom = -1;
+float InkHUD::MapApplet::s_panEastMeters = 0;
+float InkHUD::MapApplet::s_panNorthMeters = 0;
 
 static bool usesGridTileLayout();
 static int gridTilesPerBlock();
@@ -173,6 +175,8 @@ void InkHUD::MapApplet::resetZoom()
 {
     s_zoomLocked = false;
     s_lockedZoom = -1;
+    s_panEastMeters = 0;
+    s_panNorthMeters = 0;
     focusedWaypointId = 0;
 }
 
@@ -447,8 +451,16 @@ void InkHUD::MapApplet::drawMapTileBackground(int zoom)
 
 void InkHUD::MapApplet::onRender(bool full)
 {
+#ifdef INKHUD_NAVBAR
+    controlCount = 0; // Rebuilt by drawControls(); none while the placeholder shows
+#endif
     // Map center is always the node centroid - tiles are background only.
     getMapCenter(&latCenter, &lngCenter);
+    // Panned: move the view off its usual center (pan always comes with a locked zoom)
+    if (s_panEastMeters != 0 || s_panNorthMeters != 0) {
+        latCenter += s_panNorthMeters / 111320.0f;
+        lngCenter += s_panEastMeters / (111320.0f * cosf(latCenter * DEG_TO_RAD));
+    }
     calculateAllMarkers();
 
     // Show placeholder only if we have no position at all - no tiles, no own node
@@ -715,7 +727,171 @@ void InkHUD::MapApplet::onRender(bool full)
         drawLine(centerX - r - 2, centerY, centerX + r + 2, centerY, BLACK);
         drawLine(centerX, centerY - r - 2, centerX, centerY + r + 2, BLACK);
     }
+#ifdef INKHUD_NAVBAR
+    drawControls();
+#endif
 }
+
+#ifdef INKHUD_NAVBAR
+void InkHUD::MapApplet::pan(int stepsEast, int stepsNorth)
+{
+    if (metersToPx <= 0)
+        return;
+    // Keep the current scale while panning, or auto-fit would pull the view back
+    if (!s_zoomLocked && s_lastRenderedZoom >= 0) {
+        s_lockedZoom = s_lastRenderedZoom;
+        s_zoomLocked = true;
+    }
+    s_panEastMeters += stepsEast * 0.4f * width() / metersToPx;
+    s_panNorthMeters += stepsNorth * 0.4f * height() / metersToPx;
+}
+
+void InkHUD::MapApplet::recenter()
+{
+    resetZoom();
+}
+
+void InkHUD::MapApplet::doControl(char action)
+{
+    switch (action) {
+    case 'U':
+        pan(0, 1);
+        break;
+    case 'D':
+        pan(0, -1);
+        break;
+    case 'L':
+        pan(-1, 0);
+        break;
+    case 'R':
+        pan(1, 0);
+        break;
+    case '+':
+        zoomIn();
+        break;
+    case '-':
+        zoomOut();
+        break;
+    case 'C':
+        recenter();
+        break;
+    default:
+        return;
+    }
+    requestUpdate(Drivers::EInk::UpdateTypes::FAST);
+}
+
+// Zoom buttons on the right edge, a pan pad in the bottom right corner (center button: back to me)
+void InkHUD::MapApplet::drawControls()
+{
+    const int16_t b = 26; // Button size
+    const int16_t g = 2;  // Gap
+    controlCount = 0;
+    auto button = [&](int16_t x, int16_t y, char action) {
+        fillRoundRect(x - 1, y - 1, b + 2, b + 2, 5, WHITE); // Halo, readable over the map
+        fillRoundRect(x, y, b, b, 4, WHITE);
+        drawRoundRect(x, y, b, b, 4, BLACK);
+        drawRoundRect(x + 1, y + 1, b - 2, b - 2, 3, BLACK);
+        const int16_t cx = x + b / 2, cy = y + b / 2, a = 6;
+        switch (action) {
+        case '+':
+            fillRect(cx - a, cy - 1, 2 * a + 1, 3, BLACK);
+            fillRect(cx - 1, cy - a, 3, 2 * a + 1, BLACK);
+            break;
+        case '-':
+            fillRect(cx - a, cy - 1, 2 * a + 1, 3, BLACK);
+            break;
+        case 'U':
+            fillTriangle(cx, cy - a, cx - a, cy + a / 2, cx + a, cy + a / 2, BLACK);
+            break;
+        case 'D':
+            fillTriangle(cx, cy + a, cx - a, cy - a / 2, cx + a, cy - a / 2, BLACK);
+            break;
+        case 'L':
+            fillTriangle(cx - a, cy, cx + a / 2, cy - a, cx + a / 2, cy + a, BLACK);
+            break;
+        case 'R':
+            fillTriangle(cx + a, cy, cx - a / 2, cy - a, cx - a / 2, cy + a, BLACK);
+            break;
+        case 'C':
+            drawCircle(cx, cy, a, BLACK);
+            fillCircle(cx, cy, 2, BLACK);
+            break;
+        }
+        if (controlCount < 7)
+            controls[controlCount++] = {x, y, b, b, action};
+    };
+
+    const int16_t right = width() - 2;
+    // Zoom: right edge, middle
+    button(right - b, height() / 2 - b - g, '+');
+    button(right - b, height() / 2 + g, '-');
+    // Pan pad: bottom right, clear of the scale bar along the bottom
+    const int16_t padCx = right - b - b / 2 - g, padCy = height() - 14 - b - b / 2 - g;
+    button(padCx - b / 2, padCy - b / 2 - b - g, 'U');
+    button(padCx - b / 2, padCy + b / 2 + g, 'D');
+    button(padCx - b / 2 - b - g, padCy - b / 2, 'L');
+    button(padCx + b / 2 + g, padCy - b / 2, 'R');
+    button(padCx - b / 2, padCy - b / 2, 'C');
+}
+
+bool InkHUD::MapApplet::onTouchPoint(uint16_t x, uint16_t y, bool longPress)
+{
+    (void)longPress;
+    Tile *t = getTile();
+    if (!t)
+        return false;
+    const int16_t lx = (int16_t)x - t->getLeft(), ly = (int16_t)y - t->getTop();
+    for (uint8_t i = 0; i < controlCount; i++) {
+        const ControlButton &c = controls[i];
+        // A few pixels of slack around each button: fingers are bigger than e-paper pixels
+        if (lx >= c.x - 3 && lx < c.x + c.w + 3 && ly >= c.y - 3 && ly < c.y + c.h + 3) {
+            doControl(c.action);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool InkHUD::MapApplet::onKeyChar(char c)
+{
+    switch (c) {
+    case 'w':
+    case 'W':
+        doControl('U');
+        return true;
+    case 's':
+    case 'S':
+        doControl('D');
+        return true;
+    case 'a':
+    case 'A':
+        doControl('L');
+        return true;
+    case 'd':
+    case 'D':
+        doControl('R');
+        return true;
+    case '+':
+    case '=':
+    case 'e':
+    case 'E':
+        doControl('+');
+        return true;
+    case '-':
+    case 'q':
+    case 'Q':
+        doControl('-');
+        return true;
+    case 'c':
+    case 'C':
+        doControl('C');
+        return true;
+    default:
+        return false;
+    }
+}
+#endif
 
 // Find the center point, in the middle of all node positions
 // Calculated values are written to the *lat and *long pointer args

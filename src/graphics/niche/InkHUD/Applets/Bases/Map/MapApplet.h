@@ -48,6 +48,14 @@ class MapApplet : public Applet
     bool canZoomIn() const;
     bool canZoomOut() const;
 
+#ifdef INKHUD_NAVBAR
+    // Touch + keyboard map controls: on-screen zoom buttons and a pad to pan; W A S D to pan, + / - to zoom, C to recenter
+    bool onTouchPoint(uint16_t x, uint16_t y, bool longPress) override;
+    bool onKeyChar(char c) override;
+    void pan(int stepsEast, int stepsNorth); // One step = 40% of the screen
+    void recenter();                         // Back on our position, auto zoom
+#endif
+
   protected:
     virtual bool shouldDrawNode(meshtastic_NodeInfoLite *node) { return true; } // Allow derived applets to filter the nodes
     virtual void getMapCenter(float *lat, float *lng);
@@ -68,6 +76,18 @@ class MapApplet : public Applet
     static int s_lockedZoom;
     static int s_lastRenderedZoom;
     static int s_autoFitZoom; // Zoom chosen by auto-fit (updated whenever not locked)
+    static float s_panEastMeters;  // Offset of the view from its usual center (shared, like zoom)
+    static float s_panNorthMeters;
+#ifdef INKHUD_NAVBAR
+    struct ControlButton {
+        int16_t x, y, w, h;
+        char action; // 'U' 'D' 'L' 'R' pan, '+' '-' zoom, 'C' recenter
+    };
+    ControlButton controls[7] = {};
+    uint8_t controlCount = 0;
+    void drawControls();
+    void doControl(char action);
+#endif
     // Position and size of a marker to be drawn
     struct Marker {
         float eastMeters = 0;  // Meters east of map center. Negative if west.
