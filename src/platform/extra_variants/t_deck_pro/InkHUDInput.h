@@ -5,6 +5,7 @@
 #if defined(T_DECK_PRO) && defined(MESHTASTIC_INCLUDE_INKHUD)
 
 #include "PowerFSM.h"
+#include "concurrency/OSThread.h"
 #include "graphics/niche/InkHUD/InkHUD.h"
 #include "graphics/niche/InkHUD/Persistence.h"
 #include "graphics/niche/InkHUD/SystemApplet.h"
@@ -154,11 +155,17 @@ class TDeckProInkHUDInput : public Observer<const InputEvent *>
     {
         tDeckProUpdateBacklights(true);
         detachInterrupt(CST328_PIN_INT);
+#ifdef INKHUD_CRASH_BREADCRUMB
+        concurrency::breadcrumb("light sleep");
+#endif
         return 0;
     }
 
     int afterLightSleep(esp_sleep_wakeup_cause_t)
     {
+#ifdef INKHUD_CRASH_BREADCRUMB
+        concurrency::breadcrumb("light sleep wake");
+#endif
         tDeckProUpdateBacklights();
         attachTDeckProTouchInterrupt();
         return 0;

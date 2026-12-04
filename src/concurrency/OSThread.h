@@ -13,6 +13,17 @@ namespace concurrency
 extern ThreadController mainController, timerController;
 extern InterruptableDelay mainDelay;
 
+#ifdef INKHUD_CRASH_BREADCRUMB
+constexpr uint32_t BREADCRUMB_MAGIC = 0xB4EADC4B;
+struct Breadcrumb {
+    uint32_t magic;
+    uint32_t uptimeS;
+    char name[28];
+};
+extern Breadcrumb breadcrumbPrev; // Where the previous run was when it stopped (magic 0 if unknown)
+void breadcrumb(const char *name); // Note what is running now, so a hang can be traced after the restart
+#endif
+
 #define RUN_SAME -1
 
 /**

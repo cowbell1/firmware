@@ -261,7 +261,7 @@ const char *InkHUD::HomeApplet::unexpectedRestartReason()
 #endif
 
 #ifdef ARCH_ESP32
-// What the chip saved in the flash core dump area when it crashed or hung: task, address, call chain.
+// What the panic handler saved (address, call chain) and which task was running when it stopped.
 // Addresses are decoded against this build's debug symbols (fork workflow "Decode crash")
 std::vector<std::string> InkHUD::HomeApplet::crashReport()
 {
@@ -291,6 +291,18 @@ std::vector<std::string> InkHUD::HomeApplet::crashReport()
             lines.push_back("(backtrace cut short)");
     } else
         lines.push_back("No crash details saved");
+#ifdef INKHUD_CRASH_BREADCRUMB
+    if (concurrency::breadcrumbPrev.magic == concurrency::BREADCRUMB_MAGIC) {
+        char buf[48];
+        lines.push_back("Last running:");
+        snprintf(buf, sizeof(buf), " %.27s", concurrency::breadcrumbPrev.name);
+        lines.push_back(buf);
+        uint32_t s = concurrency::breadcrumbPrev.uptimeS;
+        snprintf(buf, sizeof(buf), "Up %luh %02lum %02lus", (unsigned long)(s / 3600), (unsigned long)(s / 60 % 60),
+                 (unsigned long)(s % 60));
+        lines.push_back(buf);
+    }
+#endif
     return lines;
 }
 

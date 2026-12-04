@@ -2,6 +2,9 @@
 #include "configuration.h"
 #include "memGet.h"
 #include <assert.h>
+#ifdef INKHUD_CRASH_BREADCRUMB
+#include <esp_attr.h>
+#endif
 
 namespace concurrency
 {
@@ -16,6 +19,32 @@ bool OSThread::showRun = false;
 bool OSThread::showWaiting = false;
 
 const OSThread *OSThread::currentThread;
+
+#ifdef INKHUD_CRASH_BREADCRUMB
+// Last task that started, kept across a watchdog restart; the crash report shows the previous run's
+RTC_NOINIT_ATTR Breadcrumb breadcrumbNow;
+Breadcrumb breadcrumbPrev;
+static struct BreadcrumbTake {
+    BreadcrumbTake()
+    {
+        if (breadcrumbNow.magic == BREADCRUMB_MAGIC) {
+            breadcrumbPrev = breadcrumbNow;
+            breadcrumbPrev.name[sizeof(breadcrumbPrev.name) - 1] = 0;
+        }
+        breadcrumbNow.magic = 0;
+    }
+} breadcrumbTake;
+
+void breadcrumb(const char *name)
+{
+    uint32_t i = 0;
+    for (; name && name[i] && i < sizeof(breadcrumbNow.name) - 1; i++)
+        breadcrumbNow.name[i] = name[i];
+    breadcrumbNow.name[i] = 0;
+    breadcrumbNow.uptimeS = millis() / 1000;
+    breadcrumbNow.magic = BREADCRUMB_MAGIC;
+}
+#endif
 
 ThreadController mainController, timerController;
 InterruptableDelay mainDelay;
@@ -91,7 +120,13 @@ void OSThread::run()
 #endif
     currentThread = this;
     fromNowDuringRun = false;
+#ifdef INKHUD_CRASH_BREADCRUMB
+    breadcrumb(ThreadName.c_str());
+#endif
     auto newDelay = runOnce();
+#ifdef INKHUD_CRASH_BREADCRUMB
+    breadcrumb("(between tasks)");
+#endif
 #ifdef DEBUG_HEAP
     auto newHeap = memGet.getFreeHeap();
     if (newHeap < heap)
