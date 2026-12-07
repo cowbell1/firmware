@@ -508,5 +508,7 @@ void cpuDeepSleep(uint32_t msecToWake)
     // User shutdown (DELAY_FOREVER / portMAX_DELAY): no RTC timer - align with nRF52 system_off semantics.
     if (msecToWake != portMAX_DELAY)
         esp_sleep_enable_timer_wakeup(msecToWake * 1000ULL); // call expects usecs
+    else
+        esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER); // light sleep's timer stays armed and would wake a shutdown
     esp_deep_sleep_start();
 }
