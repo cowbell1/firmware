@@ -57,6 +57,7 @@ using namespace NicheGraphics;
 #if defined(INKHUD_HAS_AUDIO_OUTPUT) && !MESHTASTIC_EXCLUDE_RTTTL
 #define INKHUD_ALERT_TONES 1
 #include "Throttle.h"
+#include "mesh/generated/meshtastic/rtttl.pb.h"
 #include "modules/ExternalNotificationModule.h"
 #ifdef HAS_I2S
 #include "AudioThread.h"
