@@ -61,6 +61,7 @@ class MenuApplet : public SystemApplet, public concurrency::OSThread
     void populateRecentsPage();        // Create menu items: a choice of values for settings.recentlyActiveSeconds
     void populateDisplayTimeoutPage(); // Create menu items for config.display.screen_on_secs
     void populateBuzzerModePage();     // Create menu items for config.device.buzzer_mode
+    void populateAlertTonePage();      // Create menu items for the message alert tone
     void populateRemoveWaypointPage(); // Create menu items: one per waypoint in the active WaypointListApplet
     void populateGeofenceWaypointPage();
 
@@ -112,6 +113,7 @@ class MenuApplet : public SystemApplet, public concurrency::OSThread
     bool displayTimeoutSelected[DISPLAY_TIMEOUT_COUNT] = {};
     static constexpr uint8_t BUZZER_MODE_COUNT = 5;
     bool buzzerModeSelected[BUZZER_MODE_COUNT] = {};
+    bool alertToneSelected[4] = {};
 
     // Data for selecting and sending canned messages via the menu
     // Placed into a sub-class for organization only

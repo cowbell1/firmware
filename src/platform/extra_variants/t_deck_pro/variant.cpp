@@ -120,6 +120,9 @@ static void IRAM_ATTR touchInterruptHandler()
 void attachTDeckProTouchInterrupt()
 {
     if (is_cst3530) {
+        // Light sleep leaves this wake pin as a low-level interrupt, and pinMode() re-enables it: with the line still low
+        // from the touch that woke us, it fires nonstop before attachInterrupt() can set the edge type
+        gpio_set_intr_type((gpio_num_t)CST328_PIN_INT, GPIO_INTR_DISABLE);
         pinMode(CST328_PIN_INT, INPUT);
         attachInterrupt(digitalPinToInterrupt(CST328_PIN_INT), touchInterruptHandler, FALLING);
         touch_isr = true;

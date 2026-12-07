@@ -54,6 +54,23 @@ using namespace NicheGraphics;
 #define INKHUD_HAS_AUDIO_OUTPUT 1
 #endif
 
+#if defined(INKHUD_HAS_AUDIO_OUTPUT) && !MESHTASTIC_EXCLUDE_RTTTL
+#define INKHUD_ALERT_TONES 1
+#include "Throttle.h"
+#include "modules/ExternalNotificationModule.h"
+#ifdef HAS_I2S
+#include "AudioThread.h"
+extern AudioThread *audioThread;
+#endif
+extern meshtastic_RTTTLConfig rtttlConfig;
+// Message alert tones offered in the menu (RTTTL)
+static const char *const ALERT_TONE_LABELS[] = {"Chime", "Beep", "Bell", "Classic"};
+static const char *const ALERT_TONES[] = {"chime:d=8,o=6,b=180:c,e,g,4c7", "beep:d=16,o=6,b=200:a,p,a", "bell:d=4,o=7,b=125:e,8p,c",
+                                          USERPREFS_RINGTONE_RTTTL};
+static_assert(sizeof(ALERT_TONES) / sizeof(ALERT_TONES[0]) == sizeof(ALERT_TONE_LABELS) / sizeof(ALERT_TONE_LABELS[0]),
+              "one label per tone");
+#endif
+
 static constexpr uint8_t MENU_TIMEOUT_SEC = 60; // How many seconds before menu auto-closes
 
 // Options for the "Recents" menu
@@ -895,6 +912,14 @@ void InkHUD::MenuApplet::execute(MenuItem item)
     // External Notification
     case TOGGLE_EXT_NOTIFICATION:
         moduleConfig.external_notification.enabled = !moduleConfig.external_notification.enabled;
+#ifdef HAS_I2S
+        // The speaker is the only sound output; turning alerts on means a message plays its tone
+        if (moduleConfig.external_notification.enabled) {
+            moduleConfig.external_notification.use_i2s_as_buzzer = true;
+            if (!moduleConfig.external_notification.alert_message_buzzer && !moduleConfig.external_notification.alert_bell_buzzer)
+                moduleConfig.external_notification.alert_message_buzzer = true;
+        }
+#endif
         applyConfigReload(SEGMENT_MODULECONFIG, true);
         break;
 
@@ -918,6 +943,30 @@ void InkHUD::MenuApplet::execute(MenuItem item)
         }
         break;
     }
+
+#ifdef INKHUD_ALERT_TONES
+    case SET_ALERT_TONE: {
+        // cursor - 1 because index 0 is "Back"
+        const uint8_t index = cursor - 1;
+        if (index >= sizeof(ALERT_TONES) / sizeof(ALERT_TONES[0]))
+            break;
+        if (externalNotificationModule)
+            externalNotificationModule->handleSetRingtone(ALERT_TONES[index]);
+        else
+            strncpy(rtttlConfig.ringtone, ALERT_TONES[index], sizeof(rtttlConfig.ringtone) - 1);
+#ifdef HAS_I2S
+        // Play it once so you can hear what you picked
+        if (audioThread) {
+            audioThread->beginRttl(ALERT_TONES[index], strlen(ALERT_TONES[index]));
+            const uint32_t started = millis();
+            while (audioThread->isPlaying() && !Throttle::hasElapsed(started, 4000))
+                delay(10);
+            audioThread->stop();
+        }
+#endif
+        break;
+    }
+#endif
 
     // Bluetooth
     case TOGGLE_BLUETOOTH:
@@ -1590,7 +1639,11 @@ void InkHUD::MenuApplet::showPage(MenuPage page)
         items.push_back(MenuItem("System Info", MenuPage::NODE_CONFIG_SYSTEM_INFO));
         items.push_back(MenuItem("Position", MenuPage::NODE_CONFIG_POSITION));
 #ifdef INKHUD_HAS_AUDIO_OUTPUT
+#ifdef HAS_I2S
+        items.push_back(MenuItem("Sound & Alerts", MenuPage::NODE_CONFIG_EXT_NOTIFICATION));
+#else
         items.push_back(MenuItem("Ext. Notification", MenuPage::NODE_CONFIG_EXT_NOTIFICATION));
+#endif
 #endif
         items.push_back(MenuItem("Power", MenuPage::NODE_CONFIG_POWER));
 #if defined(ARCH_ESP32)
@@ -1821,6 +1874,9 @@ void InkHUD::MenuApplet::showPage(MenuPage page)
         nodeConfigLabels.emplace_back(std::string("Mode: ") + (mode < BUZZER_MODE_COUNT ? BUZZER_MODE_LABELS[mode] : "Custom"));
         items.push_back(
             MenuItem(nodeConfigLabels.back().c_str(), MenuAction::NO_ACTION, MenuPage::NODE_CONFIG_EXT_NOTIFICATION_BUZZER_MODE));
+#ifdef INKHUD_ALERT_TONES
+        items.push_back(MenuItem("Message Tone", MenuAction::NO_ACTION, MenuPage::NODE_CONFIG_EXT_NOTIFICATION_TONE));
+#endif
 
         items.push_back(MenuItem("Alert Message", MenuAction::TOGGLE_EXT_NOTIFICATION_MESSAGE_BUZZER,
                                  MenuPage::NODE_CONFIG_EXT_NOTIFICATION,
@@ -1831,6 +1887,15 @@ void InkHUD::MenuApplet::showPage(MenuPage page)
         items.push_back(MenuItem("Exit", MenuPage::EXIT));
         break;
     }
+
+#ifdef INKHUD_ALERT_TONES
+    case NODE_CONFIG_EXT_NOTIFICATION_TONE:
+        previousPage = MenuPage::NODE_CONFIG_EXT_NOTIFICATION;
+        items.push_back(MenuItem("Back", previousPage));
+        populateAlertTonePage();
+        items.push_back(MenuItem("Exit", MenuPage::EXIT));
+        break;
+#endif
 
     case NODE_CONFIG_EXT_NOTIFICATION_BUZZER_MODE:
         previousPage = MenuPage::NODE_CONFIG_EXT_NOTIFICATION;
@@ -2944,6 +3009,19 @@ void InkHUD::MenuApplet::populateBuzzerModePage()
         items.push_back(MenuItem(BUZZER_MODE_LABELS[i], MenuAction::SET_BUZZER_MODE, MenuPage::NODE_CONFIG_EXT_NOTIFICATION,
                                  &buzzerModeSelected[i]));
     }
+}
+
+void InkHUD::MenuApplet::populateAlertTonePage()
+{
+#ifdef INKHUD_ALERT_TONES
+    constexpr uint8_t optionCount = sizeof(ALERT_TONES) / sizeof(ALERT_TONES[0]);
+    static_assert(optionCount <= sizeof(alertToneSelected) / sizeof(alertToneSelected[0]), "alertToneSelected too small");
+    for (uint8_t i = 0; i < optionCount; i++) {
+        alertToneSelected[i] = strcmp(rtttlConfig.ringtone, ALERT_TONES[i]) == 0;
+        items.push_back(MenuItem(ALERT_TONE_LABELS[i], MenuAction::SET_ALERT_TONE, MenuPage::NODE_CONFIG_EXT_NOTIFICATION_TONE,
+                                 &alertToneSelected[i]));
+    }
+#endif
 }
 
 // MenuItem entries for the "send" page
