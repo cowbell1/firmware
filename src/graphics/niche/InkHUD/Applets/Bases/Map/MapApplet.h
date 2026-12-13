@@ -48,11 +48,16 @@ class MapApplet : public Applet
     bool canZoomIn() const;
     bool canZoomOut() const;
 
+    // Friends-only view: shared by all maps that offer it, remembered across reboots
+    static bool friendsOnly();
+    static void setFriendsOnly(bool on);
+    virtual bool hasFriendsFilter() const { return false; }
+
 #ifdef INKHUD_NAVBAR
-    // Touch + keyboard map controls: on-screen zoom buttons and a pad to pan; W A S D to pan, + / - to zoom, C to recenter
+    // Touch + keyboard map controls: on-screen zoom buttons and a pad to pan; W A S D to pan, + / - to zoom, C to recenter, F friends / all
     bool onTouchPoint(uint16_t x, uint16_t y, bool longPress) override;
     bool onKeyChar(char c) override;
-    void pan(int stepsEast, int stepsNorth); // One step = 40% of the screen
+    void pan(int stepsEast, int stepsNorth); // One step = 30% of the screen
     void recenter();                         // Back on our position, auto zoom
 #endif
 
@@ -76,8 +81,16 @@ class MapApplet : public Applet
     static int s_lockedZoom;
     static int s_lastRenderedZoom;
     static int s_autoFitZoom; // Zoom chosen by auto-fit (updated whenever not locked)
-    static float s_panEastMeters;  // Offset of the view from its usual center (shared, like zoom)
-    static float s_panNorthMeters;
+    // After a pan or zoom the view stays on a fixed spot, instead of following our position
+    static bool s_anchored;
+    static float s_anchorLat;
+    static float s_anchorLng;
+    static float s_viewLat; // Center of the last rendered view
+    static float s_viewLng;
+    static int8_t s_friendsOnly; // -1 until loaded from flash
+    void anchorView();
+    float gpsDrawnLat = 0; // Our position when we last redrew for a GPS update
+    float gpsDrawnLng = 0;
 #ifdef INKHUD_NAVBAR
     struct ControlButton {
         int16_t x, y, w, h;

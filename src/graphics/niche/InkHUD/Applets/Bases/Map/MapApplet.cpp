@@ -6,6 +6,8 @@
 #include "./SDMapTiles.h"
 #include "WaypointStore.h"
 #include "WaypointUtils.h"
+#include "gps/GeoCoord.h"
+#include "graphics/niche/Utils/FlashData.h"
 
 #include <math.h>
 #include <string.h>
@@ -16,8 +18,47 @@ bool InkHUD::MapApplet::s_zoomLocked = false;
 int InkHUD::MapApplet::s_lockedZoom = -1;
 int InkHUD::MapApplet::s_lastRenderedZoom = -1;
 int InkHUD::MapApplet::s_autoFitZoom = -1;
-float InkHUD::MapApplet::s_panEastMeters = 0;
-float InkHUD::MapApplet::s_panNorthMeters = 0;
+bool InkHUD::MapApplet::s_anchored = false;
+float InkHUD::MapApplet::s_anchorLat = 0;
+float InkHUD::MapApplet::s_anchorLng = 0;
+float InkHUD::MapApplet::s_viewLat = 0;
+float InkHUD::MapApplet::s_viewLng = 0;
+int8_t InkHUD::MapApplet::s_friendsOnly = -1;
+
+namespace
+{
+struct MapPrefs {
+    bool friendsOnly = false;
+};
+} // namespace
+
+bool InkHUD::MapApplet::friendsOnly()
+{
+    if (s_friendsOnly < 0) {
+        MapPrefs prefs;
+        FlashData<MapPrefs>::load(&prefs, "mapprefs");
+        s_friendsOnly = prefs.friendsOnly ? 1 : 0;
+    }
+    return s_friendsOnly == 1;
+}
+
+void InkHUD::MapApplet::setFriendsOnly(bool on)
+{
+    s_friendsOnly = on ? 1 : 0;
+    MapPrefs prefs;
+    prefs.friendsOnly = on;
+    FlashData<MapPrefs>::save(&prefs, "mapprefs");
+}
+
+// Hold the view where it is now, so new positions (ours included) no longer move it
+void InkHUD::MapApplet::anchorView()
+{
+    if (s_anchored || s_lastRenderedZoom < 0)
+        return;
+    s_anchored = true;
+    s_anchorLat = s_viewLat;
+    s_anchorLng = s_viewLng;
+}
 
 static bool usesGridTileLayout();
 static int gridTilesPerBlock();
@@ -127,7 +168,17 @@ int InkHUD::MapApplet::onGpsStatusUpdate(const meshtastic::Status *status)
     if (!isActive() || !gpsStatus->getHasLock())
         return 0;
 
-    requestUpdate();
+    // GPS reports every few seconds; jitter of a few meters is not worth an e-paper refresh
+    const meshtastic_NodeInfoLite *ourNode = nodeDB->getMeshNode(nodeDB->getNodeNum());
+    meshtastic_PositionLite pos;
+    if (!ourNode || !nodeDB->copyNodePosition(ourNode->num, pos))
+        return 0;
+    const float lat = pos.latitude_i * 1e-7f, lng = pos.longitude_i * 1e-7f;
+    if (GeoCoord::latLongToMeter(gpsDrawnLat, gpsDrawnLng, lat, lng) < 15)
+        return 0;
+    gpsDrawnLat = lat;
+    gpsDrawnLng = lng;
+    requestUpdate(Drivers::EInk::UpdateTypes::FAST);
     return 0;
 }
 
@@ -148,6 +199,7 @@ void InkHUD::MapApplet::zoomIn()
     int baseZoom = s_zoomLocked ? s_lockedZoom : s_lastRenderedZoom;
     if (baseZoom < 0)
         return;
+    anchorView();
 
     if (!hasMapTiles()) {
         if (baseZoom < ZOOM_MAX_NO_TILES) {
@@ -175,8 +227,7 @@ void InkHUD::MapApplet::resetZoom()
 {
     s_zoomLocked = false;
     s_lockedZoom = -1;
-    s_panEastMeters = 0;
-    s_panNorthMeters = 0;
+    s_anchored = false;
     focusedWaypointId = 0;
 }
 
@@ -188,6 +239,7 @@ bool InkHUD::MapApplet::focusWaypoint(uint32_t waypointId)
 
     s_zoomLocked = false;
     s_lockedZoom = -1;
+    s_anchored = false;
     focusedWaypointId = waypointId;
     return true;
 }
@@ -214,6 +266,7 @@ void InkHUD::MapApplet::zoomOut()
         s_lockedZoom = -1;
         return;
     }
+    anchorView();
 
     if (!hasMapTiles()) {
         int floor = (s_autoFitZoom >= 0) ? s_autoFitZoom : baseZoom;
@@ -456,11 +509,12 @@ void InkHUD::MapApplet::onRender(bool full)
 #endif
     // Map center is always the node centroid - tiles are background only.
     getMapCenter(&latCenter, &lngCenter);
-    // Panned: move the view off its usual center (pan always comes with a locked zoom)
-    if (s_panEastMeters != 0 || s_panNorthMeters != 0) {
-        latCenter += s_panNorthMeters / 111320.0f;
-        lngCenter += s_panEastMeters / (111320.0f * cosf(latCenter * DEG_TO_RAD));
+    if (s_anchored && focusedWaypointId == 0) {
+        latCenter = s_anchorLat;
+        lngCenter = s_anchorLng;
     }
+    s_viewLat = latCenter;
+    s_viewLng = lngCenter;
     calculateAllMarkers();
 
     // Show placeholder only if we have no position at all - no tiles, no own node
@@ -536,8 +590,8 @@ void InkHUD::MapApplet::onRender(bool full)
         s_lastRenderedZoom = chosenZoom;
         drawMapTileBackground(chosenZoom);
 
-        char zoomLabel[8];
-        snprintf(zoomLabel, sizeof(zoomLabel), "z%d", chosenZoom);
+        char zoomLabel[16];
+        snprintf(zoomLabel, sizeof(zoomLabel), (hasFriendsFilter() && friendsOnly()) ? "Friends z%d" : "z%d", chosenZoom);
         int16_t zoomLabelW = getTextWidth(zoomLabel);
         int16_t zoomLabelH = getFont().lineHeight();
         int16_t zoomLabelX = width() - zoomLabelW - 3;
@@ -742,8 +796,11 @@ void InkHUD::MapApplet::pan(int stepsEast, int stepsNorth)
         s_lockedZoom = s_lastRenderedZoom;
         s_zoomLocked = true;
     }
-    s_panEastMeters += stepsEast * 0.4f * width() / metersToPx;
-    s_panNorthMeters += stepsNorth * 0.4f * height() / metersToPx;
+    anchorView();
+    const float eastMeters = stepsEast * 0.3f * width() / metersToPx;
+    const float northMeters = stepsNorth * 0.3f * height() / metersToPx;
+    s_anchorLat += northMeters / 111320.0f;
+    s_anchorLng += eastMeters / (111320.0f * cosf(s_anchorLat * DEG_TO_RAD));
 }
 
 void InkHUD::MapApplet::recenter()
@@ -886,6 +943,13 @@ bool InkHUD::MapApplet::onKeyChar(char c)
     case 'c':
     case 'C':
         doControl('C');
+        return true;
+    case 'f':
+    case 'F':
+        if (!hasFriendsFilter())
+            return false;
+        setFriendsOnly(!friendsOnly());
+        requestUpdate(Drivers::EInk::UpdateTypes::FAST);
         return true;
     default:
         return false;

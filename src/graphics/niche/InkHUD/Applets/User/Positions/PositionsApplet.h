@@ -25,8 +25,10 @@ class PositionsApplet : public MapApplet, public SinglePortModule
   public:
     PositionsApplet() : SinglePortModule("PositionsApplet", meshtastic_PortNum_POSITION_APP) {}
     void onRender(bool full) override;
+    bool hasFriendsFilter() const override { return true; }
 
   protected:
+    bool shouldDrawNode(meshtastic_NodeInfoLite *node) override;
     void onActivate() override { loopbackOk = true; }
     void onDeactivate() override { loopbackOk = false; }
     ProcessMessage handleReceived(const meshtastic_MeshPacket &mp) override;

@@ -5,6 +5,13 @@
 
 using namespace NicheGraphics;
 
+bool InkHUD::PositionsApplet::shouldDrawNode(meshtastic_NodeInfoLite *node)
+{
+    if (!friendsOnly())
+        return true;
+    return node && (node->num == nodeDB->getNodeNum() || nodeInfoLiteIsFavorite(node));
+}
+
 void InkHUD::PositionsApplet::onRender(bool full)
 {
     // Draw the usual map applet first
@@ -16,7 +23,7 @@ void InkHUD::PositionsApplet::onRender(bool full)
     // We might be rendering because our own position updated
     // Either way, we still highlight which node most recently sent us a position packet
     meshtastic_NodeInfoLite *node = nodeDB->getMeshNode(lastFrom);
-    if (node && nodeDB->hasValidPosition(node) && enoughMarkers())
+    if (node && shouldDrawNode(node) && nodeDB->hasValidPosition(node) && enoughMarkers())
         drawLabeledMarker(node);
 }
 
@@ -46,8 +53,10 @@ ProcessMessage InkHUD::PositionsApplet::handleReceived(const meshtastic_MeshPack
         }
     }
 
-    // Skip if we didn't get a valid position
+    // Skip if we didn't get a valid position, or the sender is hidden by the friends-only view
     if (!hasPosition)
+        return ProcessMessage::CONTINUE;
+    if (!isFromUs(&mp) && friendsOnly() && !nodeDB->isFavorite(mp.from))
         return ProcessMessage::CONTINUE;
 
     const int8_t hopsAway = getHopsAway(mp);

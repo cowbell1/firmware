@@ -882,6 +882,8 @@ void InkHUD::MenuApplet::execute(MenuItem item)
         break;
 
     case NODE_SHOW_MAP:
+        if (MapApplet::friendsOnly() && !nodeDB->isFavorite(actionNode))
+            MapApplet::setFriendsOnly(false); // Otherwise the node asked for would be hidden
         for (uint8_t i = 0; i < inkhud->userApplets.size(); i++) {
             Applet *a = inkhud->userApplets.at(i);
             if (a && a->name && strcmp(a->name, "Positions") == 0 && a->isActive())
@@ -1361,6 +1363,10 @@ void InkHUD::MenuApplet::execute(MenuItem item)
         break;
     }
 
+    case MAP_TOGGLE_FRIENDS:
+        MapApplet::setFriendsOnly(!MapApplet::friendsOnly());
+        break;
+
 #if !defined(ARCH_STM32WL) && !MESHTASTIC_EXCLUDE_I2C && !MESHTASTIC_EXCLUDE_ACCELEROMETER
     case RESET_STEPS:
         if (auto *steps = borrowedTileOwner ? borrowedTileOwner->asStepsApplet() : nullptr)
@@ -1444,6 +1450,9 @@ void InkHUD::MenuApplet::showPage(MenuPage page)
                     items.push_back(MenuItem("Zoom Out", MenuAction::MAP_ZOOM_OUT, MenuPage::EXIT));
                 if (mapApplet->isZoomLocked())
                     items.push_back(MenuItem("Reset Zoom", MenuAction::MAP_ZOOM_RESET, MenuPage::EXIT));
+                if (mapApplet->hasFriendsFilter())
+                    items.push_back(MenuItem(MapApplet::friendsOnly() ? "Show All Nodes" : "Show Friends Only",
+                                             MenuAction::MAP_TOGGLE_FRIENDS, MenuPage::EXIT));
             }
         }
 

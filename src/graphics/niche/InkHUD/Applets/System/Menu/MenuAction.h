@@ -147,6 +147,7 @@ enum MenuAction {
     MAP_ZOOM_IN,
     MAP_ZOOM_OUT,
     MAP_ZOOM_RESET,
+    MAP_TOGGLE_FRIENDS,
     // Waypoints (WaypointListApplet)
     REMOVE_WAYPOINT,
     SELECT_GEOFENCE_WAYPOINT,
