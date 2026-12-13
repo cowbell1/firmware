@@ -180,8 +180,43 @@ void InkHUD::NotificationApplet::onButtonShortPress()
 {
     if (currentNotification.type == Notification::Type::NOTIFICATION_GEOFENCE)
         openGeofenceOnMap();
+    else if (currentNotification.type == Notification::Type::NOTIFICATION_GAME)
+        openGames();
     else
         dismiss();
+}
+
+void InkHUD::NotificationApplet::showGameNotification(const char *text)
+{
+    Notification n;
+    n.type = Notification::Type::NOTIFICATION_GAME;
+    n.timestamp = getValidTime(RTCQuality::RTCQualityDevice, true);
+    strncpy(n.gameText, text, sizeof(n.gameText) - 1);
+    n.gameText[sizeof(n.gameText) - 1] = '\0';
+    showNotification(n);
+}
+
+// A tap on a game notification opens Games; other notifications keep the usual tap handling
+bool InkHUD::NotificationApplet::onTouchPoint(uint16_t x, uint16_t y, bool longPress)
+{
+    (void)x;
+    (void)y;
+    if (!hasNotification || longPress || currentNotification.type != Notification::Type::NOTIFICATION_GAME)
+        return false;
+    openGames();
+    return true;
+}
+
+void InkHUD::NotificationApplet::openGames()
+{
+    dismiss();
+    for (uint8_t i = 0; i < inkhud->userApplets.size(); ++i) {
+        Applet *a = inkhud->userApplets.at(i);
+        if (a && a->name && strcmp(a->name, "Games") == 0 && a->isActive()) {
+            inkhud->showApplet(i);
+            return;
+        }
+    }
 }
 
 void InkHUD::NotificationApplet::onButtonLongPress()
@@ -218,6 +253,8 @@ void InkHUD::NotificationApplet::onNavRight()
 {
     if (currentNotification.type == Notification::Type::NOTIFICATION_GEOFENCE)
         openGeofenceOnMap();
+    else if (currentNotification.type == Notification::Type::NOTIFICATION_GAME)
+        openGames();
     else
         dismiss();
 }
@@ -321,6 +358,9 @@ std::string InkHUD::NotificationApplet::getNotificationText(uint16_t widthAvaila
             text += MessageStore::getText(*message);
         }
     }
+
+    else if (currentNotification.type == Notification::Type::NOTIFICATION_GAME)
+        text += currentNotification.gameText;
 
     else if (currentNotification.type == Notification::Type::NOTIFICATION_GEOFENCE) {
         text += currentNotification.geofenceNodeName;

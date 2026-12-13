@@ -45,6 +45,9 @@ class NotificationApplet : public SystemApplet
     int onGeofenceEvent(const GeofenceNotificationEvent *event);
 #endif
 
+    void showGameNotification(const char *text); // From the Games applet; opening it opens Games
+    bool onTouchPoint(uint16_t x, uint16_t y, bool longPress) override;
+
     bool isApproved(); // Does a foreground applet make notification redundant?
     void dismiss();    // Close the Notification Popup
 
@@ -59,6 +62,7 @@ class NotificationApplet : public SystemApplet
 
     void showNotification(const Notification &n);
     void openGeofenceOnMap();
+    void openGames();
     std::string getNotificationText(uint16_t widthAvailable); // Get text for notification, to suit screen width
 
     bool hasNotification = false;

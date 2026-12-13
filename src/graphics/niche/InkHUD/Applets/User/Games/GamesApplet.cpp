@@ -3,6 +3,7 @@
 #include "./GamesApplet.h"
 
 #include "./WordList.h"
+#include "NodeDB.h"
 #include "graphics/niche/InkHUD/Tile.h"
 #include "graphics/niche/Utils/FlashData.h"
 
@@ -13,45 +14,15 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
-#include <string>
+#include <vector>
 
 using namespace NicheGraphics;
 using namespace NicheGraphics::InkHUD::Games;
 
 namespace
 {
-constexpr uint8_t SUDOKU_GIVENS[3] = {38, 32, 27};
 constexpr uint8_t MINES_PERCENT[3] = {11, 15, 19};
 const char *const LEVEL_NAMES[3] = {"Easy", "Medium", "Hard"};
-
-// The T-Deck keyboard prints digits on letters: W E R = 1 2 3, S D F = 4 5 6, Z X C = 7 8 9
-int8_t digitForKey(char c)
-{
-    if (c >= '1' && c <= '9')
-        return c - '0';
-    switch (tolower((unsigned char)c)) {
-    case 'w':
-        return 1;
-    case 'e':
-        return 2;
-    case 'r':
-        return 3;
-    case 's':
-        return 4;
-    case 'd':
-        return 5;
-    case 'f':
-        return 6;
-    case 'z':
-        return 7;
-    case 'x':
-        return 8;
-    case 'c':
-        return 9;
-    default:
-        return -1;
-    }
-}
 
 std::string clockText(uint32_t secs)
 {
@@ -61,6 +32,11 @@ std::string clockText(uint32_t secs)
 }
 } // namespace
 
+InkHUD::GamesApplet::GamesApplet()
+    : SinglePortModule("GamesApplet", meshtastic_PortNum_PRIVATE_APP), concurrency::OSThread("GamesApplet")
+{
+}
+
 // ------------------------------------------------------------------ Lifecycle
 
 void InkHUD::GamesApplet::load()
@@ -68,23 +44,48 @@ void InkHUD::GamesApplet::load()
     if (loaded)
         return;
     loaded = true;
-    FlashData<Saved>::load(&s, "games");
-    if (s.screen > WORDS || s.sLevel > 2 || s.mLevel > 2 || s.wAnswer >= Words::ANSWER_COUNT || s.wCount > Words::TRIES ||
-        s.mBoard.count() > Mines::MAX_CELLS)
-        s = Saved(); // Saved by something else, or damaged: start over
 #ifdef ARCH_ESP32
     rng.seed(esp_random());
 #else
     rng.seed(millis() * 2654435761u + 1);
 #endif
+    FlashData<Saved>::load(&s, "games");
+    if (s.screen > RULES || s.slot >= MAX_MESH || s.mLevel > 2 || s.bLevel > 2 || s.cLevel > 2 ||
+        s.wAnswer >= Words::ANSWER_COUNT || s.wCount > Words::TRIES || s.mBoard.count() > Mines::MAX_CELLS)
+        s = Saved(); // Saved by something else, or damaged: start over
+    for (uint8_t i = 0; i < MAX_MESH; i++) {
+        char label[12];
+        snprintf(label, sizeof(label), "meshgame%u", i);
+        if (!FlashData<MeshGame>::load(&mesh[i], label) || mesh[i].state > MeshGame::OVER || mesh[i].outLen > sizeof(mesh[i].out))
+            mesh[i] = MeshGame();
+        nextResend[i] = millis() + 20 * 1000UL + i * 5000UL; // Soon after a restart, unacknowledged packets go again
+    }
+    // Screens that need context fall back to their list
+    if (s.screen == PICK || s.screen == INVITE || s.screen == SETUP || s.screen == RULES)
+        s.screen = s.screen == RULES ? SOLO : FRIEND;
+    if (s.slot >= 0 && (s.screen == BATTLE || s.screen == CHESS) && mesh[s.slot].state < MeshGame::PLAYING)
+        s.screen = FRIEND;
 }
 
 void InkHUD::GamesApplet::save()
 {
-    if (!dirty)
+    if (dirty) {
+        FlashData<Saved>::save(&s, "games");
+        dirty = false;
+    }
+    saveMesh();
+}
+
+void InkHUD::GamesApplet::saveMesh()
+{
+    if (!meshDirty)
         return;
-    FlashData<Saved>::save(&s, "games");
-    dirty = false;
+    for (uint8_t i = 0; i < MAX_MESH; i++) {
+        char label[12];
+        snprintf(label, sizeof(label), "meshgame%u", i);
+        FlashData<MeshGame>::save(&mesh[i], label);
+    }
+    meshDirty = false;
 }
 
 // Time only counts while a game is on screen
@@ -95,18 +96,16 @@ void InkHUD::GamesApplet::addPlayTime()
     foregroundSince = now;
     if (!shown || !secs)
         return;
-    if (s.screen == SUDOKU && s.sActive && !s.sDone)
-        s.sSeconds += secs;
-    else if (s.screen == MINES && s.mActive && !s.mBoard.won && !s.mBoard.lost && s.mBoard.placed)
+    if (s.screen == MINES && s.mActive && !s.mBoard.won && !s.mBoard.lost && s.mBoard.placed) {
         s.mSeconds += secs;
-    else
-        return;
-    dirty = true;
+        dirty = true;
+    }
 }
 
 void InkHUD::GamesApplet::onActivate()
 {
     load();
+    OSThread::setIntervalFromNow(15 * 1000UL);
 }
 
 void InkHUD::GamesApplet::onForeground()
@@ -115,7 +114,12 @@ void InkHUD::GamesApplet::onForeground()
     foregroundSince = millis();
     shown = true;
     choosingLevel = false;
+    confirmResign = false;
     notice = nullptr;
+    if (s.slot >= 0 && (s.screen == BATTLE || s.screen == CHESS)) {
+        mesh[s.slot].unread = false;
+        meshDirty = true;
+    }
     requestUpdate(Drivers::EInk::UpdateTypes::FULL);
 }
 
@@ -134,15 +138,57 @@ void InkHUD::GamesApplet::onShutdown()
 
 void InkHUD::GamesApplet::redraw(bool full)
 {
-    requestUpdate(full ? Drivers::EInk::UpdateTypes::FULL : Drivers::EInk::UpdateTypes::FAST);
+    if (shown)
+        requestUpdate(full ? Drivers::EInk::UpdateTypes::FULL : Drivers::EInk::UpdateTypes::FAST);
+}
+
+void InkHUD::GamesApplet::go(Screen screen, int8_t slot)
+{
+    addPlayTime();
+    s.screen = screen;
+    s.slot = slot;
+    dirty = true;
+    choosingLevel = false;
+    confirmResign = false;
+    notice = nullptr;
+    chessSel = -1;
+    if (slot >= 0) {
+        mesh[slot].unread = false;
+        meshDirty = true;
+    }
+    redraw(true);
+}
+
+// While Games is on screen, it shows game news itself
+bool InkHUD::GamesApplet::approveNotification(Notification &n)
+{
+    return n.type != Notification::Type::NOTIFICATION_GAME;
 }
 
 void InkHUD::GamesApplet::onRender(bool full)
 {
     (void)full;
     switch (s.screen) {
-    case SUDOKU:
-        renderSudoku();
+    case SOLO:
+        renderSolo();
+        break;
+    case FRIEND:
+        renderFriend();
+        break;
+    case PICK:
+        renderPick();
+        break;
+    case INVITE:
+        renderInvite();
+        break;
+    case SETUP:
+        renderSetup();
+        break;
+    case BATTLE:
+        renderBattle();
+        break;
+    case CHESS:
+        renderChess();
         break;
     case MINES:
         renderMines();
@@ -150,8 +196,11 @@ void InkHUD::GamesApplet::onRender(bool full)
     case WORDS:
         renderWords();
         break;
+    case RULES:
+        renderRules();
+        break;
     default:
-        renderList();
+        renderTop();
         break;
     }
 }
@@ -167,52 +216,37 @@ bool InkHUD::GamesApplet::onTouchPoint(uint16_t x, uint16_t y, bool longPress)
     if (longPress && s.screen != MINES)
         return false; // Long-press keeps its usual meaning (menu); Minesweeper uses it to flag
     switch (s.screen) {
-    case SUDOKU:
-        return touchSudoku(lx, ly);
+    case SOLO:
+        return touchSolo(lx, ly);
+    case FRIEND:
+        return touchFriend(lx, ly);
+    case PICK:
+        return touchPick(lx, ly);
+    case INVITE:
+        return touchInvite(lx, ly);
+    case SETUP:
+        return touchSetup(lx, ly);
+    case BATTLE:
+        return touchBattle(lx, ly);
+    case CHESS:
+        return touchChess(lx, ly);
     case MINES:
         return touchMines(lx, ly, longPress);
     case WORDS:
         return touchWords(lx, ly);
+    case RULES:
+        s.wRulesSeen = true;
+        dirty = true;
+        go(WORDS);
+        return true;
     default:
-        return touchList(lx, ly);
+        return touchTop(lx, ly);
     }
 }
 
 bool InkHUD::GamesApplet::onKeyChar(char c)
 {
     switch (s.screen) {
-    case SUDOKU: {
-        if (s.sDone || choosingLevel)
-            return false;
-        const int8_t d = digitForKey(c);
-        if (d > 0) {
-            sudokuPut(d);
-            return true;
-        }
-        if (c == '\b' || c == ' ' || c == '0') {
-            if (sSel < 0 || s.sPuzzle[sSel] || !s.sGrid[sSel])
-                return c != '\b'; // Nothing to clear: backspace goes back as usual
-            sudokuPut(0);
-            return true;
-        }
-        // I J K L move the selection
-        const char l = tolower((unsigned char)c);
-        if (l == 'i' || l == 'j' || l == 'k' || l == 'l') {
-            if (sSel < 0)
-                sSel = 40;
-            else if (l == 'i' && sSel >= 9)
-                sSel -= 9;
-            else if (l == 'k' && sSel < 72)
-                sSel += 9;
-            else if (l == 'j' && sSel % 9)
-                sSel--;
-            else if (l == 'l' && sSel % 9 < 8)
-                sSel++;
-            redraw();
-            return true;
-        }
-        return false;
-    }
     case MINES:
         if (tolower((unsigned char)c) == 'f' || c == ' ') {
             mFlagMode = !mFlagMode;
@@ -220,6 +254,13 @@ bool InkHUD::GamesApplet::onKeyChar(char c)
             return true;
         }
         return false;
+    case RULES:
+        if (c == '\b' || c == 0x1B)
+            return false;
+        s.wRulesSeen = true;
+        dirty = true;
+        go(WORDS);
+        return true;
     case WORDS:
         if (s.wDone) {
             if (c == '\r' || c == '\n') {
@@ -241,6 +282,10 @@ bool InkHUD::GamesApplet::onKeyChar(char c)
             wordsSubmit();
             return true;
         }
+        if (c == '?') {
+            go(RULES);
+            return true;
+        }
         if (isalpha((unsigned char)c)) {
             wordsKey(c);
             return true;
@@ -258,20 +303,29 @@ uint16_t InkHUD::GamesApplet::headerH()
     return fontSmall.lineHeight() + 10;
 }
 
-void InkHUD::GamesApplet::drawGameHeader(const char *title)
+void InkHUD::GamesApplet::drawGameHeader(const char *title, const char *right, bool midButton, bool midOn)
 {
     const int16_t w = width(), hh = headerH();
     setFont(fontSmall);
     drawRoundRect(1, 1, 50, hh - 4, 4, BLACK);
     printAt(26, hh / 2 - 1, "< Back", CENTER, MIDDLE);
-    drawRoundRect(w - 46, 1, 45, hh - 4, 4, BLACK);
-    printAt(w - 23, hh / 2 - 1, "New", CENTER, MIDDLE);
-    const bool flagOn = s.screen == MINES && mFlagMode && !notice;
-    if (flagOn) {
-        fillRoundRect(54, 1, w - 103, hh - 4, 4, BLACK);
-        setTextColor(WHITE);
-    } else if (s.screen == MINES && !notice)
-        drawRoundRect(54, 1, w - 103, hh - 4, 4, BLACK); // The middle is the dig / flag switch
+    if (right) {
+        const bool alarm = confirmResign && strcmp(right, "Sure?") == 0;
+        if (alarm)
+            fillRoundRect(w - 46, 1, 45, hh - 4, 4, BLACK);
+        else
+            drawRoundRect(w - 46, 1, 45, hh - 4, 4, BLACK);
+        setTextColor(alarm ? WHITE : BLACK);
+        printAt(w - 23, hh / 2 - 1, right, CENTER, MIDDLE);
+        setTextColor(BLACK);
+    }
+    if (midButton && !notice) {
+        if (midOn)
+            fillRoundRect(54, 1, w - 103, hh - 4, 4, BLACK);
+        else
+            drawRoundRect(54, 1, w - 103, hh - 4, 4, BLACK);
+        setTextColor(midOn ? WHITE : BLACK);
+    }
     printAt(w / 2 + 2, hh / 2 - 1, notice ? notice : title, CENTER, MIDDLE);
     setTextColor(BLACK);
     drawLine(0, hh - 1, w - 1, hh - 1, BLACK);
@@ -331,206 +385,382 @@ void InkHUD::GamesApplet::drawBanner(const std::string &line1, const std::string
     printAt(w / 2, boxT + 10 + fontMedium.lineHeight(), line2, CENTER, TOP);
 }
 
-// ------------------------------------------------------------------ List
-
-void InkHUD::GamesApplet::renderList()
+// A column of large buttons, each with a title and a line under it
+void InkHUD::GamesApplet::drawList(const char *title, const Item *items, uint8_t n, bool back)
 {
-    drawHeader("Games");
-    const int16_t w = width(), top = getHeaderHeight() + 6, gap = 6;
-    const int16_t bh = std::min<int16_t>((height() - top - gap * 3) / 3, 72);
-    std::string sub[3];
-    if (s.sActive && !s.sDone)
-        sub[0] = std::string("Resume - ") + LEVEL_NAMES[s.sLevel] + " - " + clockText(s.sSeconds);
+    if (back)
+        drawGameHeader(title, nullptr);
     else
-        sub[0] = s.sSolved ? "Solved " + std::to_string(s.sSolved) : "Fill the grid with 1 to 9";
-    if (s.mActive && !s.mBoard.won && !s.mBoard.lost)
-        sub[1] = std::string("Resume - ") + LEVEL_NAMES[s.mLevel];
-    else
-        sub[1] = s.mWins ? "Cleared " + std::to_string(s.mWins) : "Dig, flag, don't go boom";
-    if (s.wActive && !s.wDone)
-        sub[2] = "Resume - guess " + std::to_string(s.wCount + 1) + " of 6";
-    else if (s.wPlayed)
-        sub[2] = "Won " + std::to_string(s.wWon) + " of " + std::to_string(s.wPlayed) + " - streak " +
-                 std::to_string(s.wStreak);
-    else
-        sub[2] = "Guess the 5-letter word";
-    const char *titles[3] = {"Sudoku", "Minesweeper", "Words"};
-    for (uint8_t i = 0; i < 3; i++) {
+        drawHeader(title);
+    const int16_t w = width(), top = (back ? headerH() : getHeaderHeight()) + 5, gap = 5;
+    const int16_t bh = n ? std::min<int16_t>((height() - top - gap * n) / n, 72) : 0;
+    for (uint8_t i = 0; i < n; i++) {
         const int16_t by = top + i * (bh + gap);
         drawRoundRect(4, by, w - 8, bh, 6, BLACK);
         drawRoundRect(5, by + 1, w - 10, bh - 2, 5, BLACK);
-        setFont(fontMedium);
-        printAt(14, by + bh / 2 - 2, titles[i], LEFT, BOTTOM);
+        if (items[i].flagged) {
+            drawRoundRect(6, by + 2, w - 12, bh - 4, 4, BLACK);
+            fillCircle(w - 18, by + bh / 2, 5, BLACK);
+        }
+        setFont(bh >= 44 ? fontMedium : fontSmall);
+        if (items[i].sub.empty()) {
+            printAt(14, by + bh / 2, items[i].title, LEFT, MIDDLE);
+            continue;
+        }
+        printAt(14, by + bh / 2 - 1, items[i].title, LEFT, BOTTOM);
         setFont(fontSmall);
-        printAt(14, by + bh / 2 + 2, sub[i], LEFT, TOP);
+        printAt(14, by + bh / 2 + 2, items[i].sub, LEFT, TOP);
     }
 }
 
-bool InkHUD::GamesApplet::touchList(int16_t x, int16_t y)
+int8_t InkHUD::GamesApplet::listIndexAt(int16_t y, uint8_t n, bool back)
+{
+    const int16_t top = (back ? headerH() : getHeaderHeight()) + 5, gap = 5;
+    if (!n || y < top)
+        return -1;
+    const int16_t bh = std::min<int16_t>((height() - top - gap * n) / n, 72);
+    const int16_t i = (y - top) / (bh + gap);
+    if (i >= n || (y - top) % (bh + gap) >= bh)
+        return -1;
+    return i;
+}
+
+// ------------------------------------------------------------------ Lists
+
+uint8_t InkHUD::GamesApplet::yourTurnCount()
+{
+    uint8_t n = 0;
+    for (const MeshGame &g : mesh)
+        n += g.state == MeshGame::INVITE_IN || (g.state == MeshGame::PLAYING && g.myTurn) ? 1 : 0;
+    return n;
+}
+
+void InkHUD::GamesApplet::renderTop()
+{
+    Item items[2];
+    items[0].title = "Solo";
+    items[0].sub = "Minesweeper, Words, Battleship, Chess";
+    items[1].title = "With a friend";
+    const uint8_t n = yourTurnCount();
+    items[1].sub = n ? std::to_string(n) + (n == 1 ? " game needs you" : " games need you") : "Battleship and Chess over the mesh";
+    items[1].flagged = n > 0;
+    drawList("Games", items, 2, false);
+}
+
+bool InkHUD::GamesApplet::touchTop(int16_t x, int16_t y)
 {
     (void)x;
-    const int16_t top = getHeaderHeight() + 6, gap = 6;
-    const int16_t bh = std::min<int16_t>((height() - top - gap * 3) / 3, 72);
-    if (y < top)
-        return true;
-    const int16_t i = (y - top) / (bh + gap);
-    if (i > 2 || (y - top) % (bh + gap) >= bh)
-        return true;
-    open(i == 0 ? SUDOKU : i == 1 ? MINES : WORDS);
+    const int8_t i = listIndexAt(y, 2, false);
+    if (i == 0)
+        go(SOLO);
+    else if (i == 1)
+        go(FRIEND);
     return true;
 }
 
-void InkHUD::GamesApplet::open(Screen screen)
+void InkHUD::GamesApplet::renderSolo()
 {
-    addPlayTime();
-    s.screen = screen;
-    dirty = true;
-    choosingLevel = false;
-    notice = nullptr;
-    if (screen == SUDOKU && !s.sActive)
-        newSudoku(s.sLevel);
-    else if (screen == MINES && !s.mActive)
-        newMines(s.mLevel);
-    else if (screen == WORDS && !s.wActive)
-        newWords();
-    redraw(true);
+    Item items[4];
+    items[0].title = "Minesweeper";
+    if (s.mActive && !s.mBoard.won && !s.mBoard.lost)
+        items[0].sub = std::string("Resume - ") + LEVEL_NAMES[s.mLevel];
+    else
+        items[0].sub = s.mWins ? "Cleared " + std::to_string(s.mWins) : "Dig, flag, don't go boom";
+    items[1].title = "Words";
+    if (s.wActive && !s.wDone)
+        items[1].sub = "Resume - guess " + std::to_string(s.wCount + 1) + " of 6";
+    else if (s.wPlayed)
+        items[1].sub = "Won " + std::to_string(s.wWon) + " of " + std::to_string(s.wPlayed) + " - streak " +
+                       std::to_string(s.wStreak);
+    else
+        items[1].sub = "Guess the 5-letter word";
+    items[2].title = "Battleship";
+    items[2].sub = s.bState == 1 || s.bState == 2 ? std::string("Resume - ") + LEVEL_NAMES[s.bLevel]
+                   : s.bWins                      ? "Won " + std::to_string(s.bWins)
+                                                  : "Sink the T-Deck's fleet";
+    items[3].title = "Chess";
+    items[3].sub = s.cActive ? std::string("Resume - ") + LEVEL_NAMES[s.cLevel]
+                   : s.cWins ? "Won " + std::to_string(s.cWins)
+                             : "Play the T-Deck";
+    drawList("Solo", items, 4, true);
 }
 
-// ------------------------------------------------------------------ Sudoku
-
-void InkHUD::GamesApplet::newSudoku(uint8_t level)
+bool InkHUD::GamesApplet::touchSolo(int16_t x, int16_t y)
 {
-    s.sLevel = level < 3 ? level : 1;
-    Sudoku::generate(s.sPuzzle, s.sSolution, SUDOKU_GIVENS[s.sLevel], rng);
-    memcpy(s.sGrid, s.sPuzzle, 81);
-    s.sActive = true;
-    s.sDone = false;
-    s.sSeconds = 0;
-    sSel = -1;
-    foregroundSince = millis();
-    dirty = true;
-    save();
-}
-
-void InkHUD::GamesApplet::sudokuLayout(int16_t &x0, int16_t &y0, int16_t &cell, int16_t &padY, int16_t &padW)
-{
-    const int16_t hh = headerH(), padH = 30;
-    const int16_t avail = height() - hh - padH - 10;
-    cell = std::min<int16_t>((width() - 4) / 9, avail / 9);
-    x0 = (width() - cell * 9) / 2;
-    y0 = hh + 4;
-    padY = y0 + cell * 9 + 6;
-    padW = width() / 10;
-}
-
-void InkHUD::GamesApplet::renderSudoku()
-{
-    drawGameHeader(s.sDone ? "Solved!" : LEVEL_NAMES[s.sLevel]);
-    int16_t x0, y0, cell, padY, padW;
-    sudokuLayout(x0, y0, cell, padY, padW);
-    const uint8_t selValue = sSel >= 0 ? s.sGrid[sSel] : 0;
-    setFont(fontMedium);
-    for (uint8_t i = 0; i < 81; i++) {
-        const int16_t x = x0 + (i % 9) * cell, y = y0 + (i / 9) * cell;
-        const uint8_t v = s.sGrid[i];
-        const bool sel = i == sSel;
-        if (sel)
-            fillRect(x + 2, y + 2, cell - 3, cell - 3, BLACK);
-        if (!v)
-            continue;
-        setTextColor(sel ? WHITE : BLACK);
-        const std::string t(1, (char)('0' + v));
-        if (s.sPuzzle[i])
-            printThick(x + cell / 2 + 1, y + cell / 2 + 1, t, 2, 1); // Given clues: bold
-        else
-            printAt(x + cell / 2 + 1, y + cell / 2 + 1, t, CENTER, MIDDLE);
-        if (!sel && v == selValue)
-            fillRect(x + cell / 2 - 4, y + cell - 5, 9, 2, BLACK); // Same digit as the selected cell
-        if (!s.sPuzzle[i] && Sudoku::conflicts(s.sGrid, i))
-            fillTriangle(x + cell - 8, y + 2, x + cell - 2, y + 2, x + cell - 2, y + 8, sel ? WHITE : BLACK);
+    if (headerZone(x, y) == 0) {
+        go(TOP);
+        return true;
     }
-    setTextColor(BLACK);
-    const int16_t g = cell * 9;
-    for (uint8_t i = 0; i <= 9; i++) {
-        const int16_t X = x0 + i * cell, Y = y0 + i * cell;
-        if (i % 3 == 0) {
-            fillRect(X - 1, y0 - 1, 3, g + 3, BLACK);
-            fillRect(x0 - 1, Y - 1, g + 3, 3, BLACK);
-        } else {
-            drawLine(X, y0, X, y0 + g, BLACK);
-            drawLine(x0, Y, x0 + g, Y, BLACK);
+    switch (listIndexAt(y, 4, true)) {
+    case 0:
+        if (!s.mActive)
+            newMines(s.mLevel);
+        go(MINES);
+        break;
+    case 1:
+        if (!s.wActive)
+            newWords();
+        go(s.wRulesSeen ? WORDS : RULES);
+        break;
+    case 2:
+        if (s.bState == 0) {
+            newBattle(s.bLevel);
+            go(SETUP);
+        } else
+            go(s.bState == 1 ? SETUP : BATTLE);
+        setupFor = 0;
+        break;
+    case 3:
+        if (!s.cActive)
+            newChess(s.cLevel);
+        go(CHESS);
+        break;
+    default:
+        break;
+    }
+    return true;
+}
+
+std::string InkHUD::GamesApplet::peerName(uint32_t node)
+{
+    const meshtastic_NodeInfoLite *n = nodeDB->getMeshNode(node);
+    if (n && n->has_user && n->user.long_name[0]) {
+        std::string name = n->user.long_name;
+        if (name.size() > 14)
+            name = n->user.short_name[0] ? std::string(n->user.short_name) : name.substr(0, 14);
+        return parse(name);
+    }
+    char buf[12];
+    snprintf(buf, sizeof(buf), "!%08lx", (unsigned long)node);
+    return buf;
+}
+
+std::string InkHUD::GamesApplet::meshStatus(const MeshGame &g)
+{
+    const std::string who = peerName(g.peer);
+    switch (g.state) {
+    case MeshGame::INVITE_OUT:
+        return g.outAcked ? "Invite delivered - waiting" : "Inviting...";
+    case MeshGame::INVITE_IN:
+        return "Invite! Tap to answer";
+    case MeshGame::PLAYING:
+        return g.myTurn ? "Your move" : "Waiting for " + who;
+    case MeshGame::OVER:
+        switch (g.outcome) {
+        case MeshGame::WON:
+            return "You won";
+        case MeshGame::LOST:
+            return "You lost";
+        case MeshGame::DRAW:
+            return "Draw";
+        case MeshGame::DECLINED:
+            return who + " declined";
+        case MeshGame::THEY_RESIGNED:
+            return who + " resigned - you won";
+        case MeshGame::I_RESIGNED:
+            return "You resigned";
+        default:
+            return "Ended";
         }
+    default:
+        return "";
     }
-    // Number pad, for entering digits by touch
-    for (uint8_t i = 0; i < 10; i++) {
-        const int16_t bx = i * padW + (width() - padW * 10) / 2;
-        uint8_t placed = 0;
-        for (uint8_t c = 0; c < 81; c++)
-            placed += s.sGrid[c] == i + 1;
-        drawRoundRect(bx + 1, padY, padW - 2, 26, 4, BLACK);
-        if (i < 9 && placed >= 9)
-            hatchRegion(bx + 3, padY + 2, padW - 6, 22, 3, BLACK); // All nine placed
-        printAt(bx + padW / 2, padY + 13, i < 9 ? std::string(1, (char)('1' + i)) : std::string("X"), CENTER, MIDDLE);
-    }
-    if (s.sDone)
-        drawBanner("Solved!", clockText(s.sSeconds) + " - tap New for another");
-    if (choosingLevel)
-        drawLevelChooser();
 }
 
-bool InkHUD::GamesApplet::touchSudoku(int16_t x, int16_t y)
+void InkHUD::GamesApplet::renderFriend()
 {
-    if (choosingLevel) {
-        const int8_t lv = levelAt(x, y);
-        choosingLevel = false;
-        if (lv >= 0)
-            newSudoku(lv);
+    Item items[2 + MAX_MESH];
+    uint8_t n = 0;
+    items[n].title = "New Battleship";
+    items[n++].sub = "Invite a friend";
+    items[n].title = "New Chess";
+    items[n++].sub = "Invite a friend";
+    for (const MeshGame &g : mesh) {
+        if (g.state == MeshGame::FREE)
+            continue;
+        items[n].title = std::string(g.kind == BATTLESHIP ? "Battleship" : "Chess") + " - " + peerName(g.peer);
+        items[n].sub = meshStatus(g);
+        items[n].flagged = g.state == MeshGame::INVITE_IN || (g.state == MeshGame::PLAYING && g.myTurn) || g.unread;
+        n++;
+    }
+    drawList("With a friend", items, n, true);
+}
+
+bool InkHUD::GamesApplet::touchFriend(int16_t x, int16_t y)
+{
+    if (headerZone(x, y) == 0) {
+        go(TOP);
+        return true;
+    }
+    uint8_t n = 2;
+    int8_t slots[MAX_MESH];
+    for (uint8_t i = 0; i < MAX_MESH; i++)
+        if (mesh[i].state != MeshGame::FREE)
+            slots[n++ - 2] = i;
+    const int8_t i = listIndexAt(y, n, true);
+    if (i < 0)
+        return true;
+    if (i < 2) {
+        if (freeSlot() < 0) {
+            notice = "Finish a game first";
+            redraw();
+            return true;
+        }
+        pickKind = i == 0 ? BATTLESHIP : CHESS_GAME;
+        go(PICK);
+        return true;
+    }
+    const int8_t slot = slots[i - 2];
+    MeshGame &g = mesh[slot];
+    if (g.state == MeshGame::INVITE_IN)
+        go(INVITE, slot);
+    else if (g.state == MeshGame::INVITE_OUT) {
+        notice = g.outAcked ? "Waiting for an answer" : "Still sending...";
+        redraw();
+    } else if (g.outcome == MeshGame::DECLINED || g.outcome == MeshGame::CANCELLED) {
+        g = MeshGame(); // Nothing to look at: clear it
+        meshDirty = true;
+        saveMesh();
         redraw(true);
+    } else
+        go(g.kind == BATTLESHIP ? BATTLE : CHESS, slot);
+    return true;
+}
+
+// Friends (favorites), most recently heard first
+uint8_t InkHUD::GamesApplet::friendList(uint32_t *out, uint8_t max)
+{
+    std::vector<const meshtastic_NodeInfoLite *> found;
+    for (size_t i = 0; i < nodeDB->getNumMeshNodes(); i++) {
+        const meshtastic_NodeInfoLite *node = nodeDB->getMeshNodeByIndex(i);
+        if (node && node->num != nodeDB->getNodeNum() && nodeInfoLiteIsFavorite(node))
+            found.push_back(node);
+    }
+    std::sort(found.begin(), found.end(),
+              [](const meshtastic_NodeInfoLite *a, const meshtastic_NodeInfoLite *b) { return a->last_heard > b->last_heard; });
+    uint8_t n = 0;
+    for (const meshtastic_NodeInfoLite *node : found)
+        if (n < max)
+            out[n++] = node->num;
+    return n;
+}
+
+void InkHUD::GamesApplet::renderPick()
+{
+    uint32_t friends[6];
+    const uint8_t n = friendList(friends, 6);
+    const char *title = pickKind == BATTLESHIP ? "Battleship with..." : "Chess with...";
+    if (!n) {
+        drawGameHeader(title, nullptr);
+        setFont(fontSmall);
+        printWrapped(8, headerH() + 12, width() - 16,
+                     "No friends yet. In Nodes, open someone and choose Add Friend, then come back here.");
+        return;
+    }
+    Item items[6];
+    for (uint8_t i = 0; i < n; i++) {
+        items[i].title = peerName(friends[i]);
+        items[i].sub = "Send an invite";
+    }
+    drawList(title, items, n, true);
+}
+
+bool InkHUD::GamesApplet::touchPick(int16_t x, int16_t y)
+{
+    if (headerZone(x, y) == 0) {
+        go(FRIEND);
         return true;
     }
-    const int8_t zone = headerZone(x, y);
-    if (zone == 0) {
-        open(LIST);
+    uint32_t friends[6];
+    const uint8_t n = friendList(friends, 6);
+    const int8_t i = listIndexAt(y, n, true);
+    if (i < 0)
         return true;
-    }
-    if (zone == 2) {
-        choosingLevel = true;
-        redraw();
-        return true;
-    }
-    if (zone >= 0 || s.sDone)
-        return true;
-    int16_t x0, y0, cell, padY, padW;
-    sudokuLayout(x0, y0, cell, padY, padW);
-    if (x >= x0 && y >= y0 && x < x0 + cell * 9 && y < y0 + cell * 9) {
-        sSel = ((y - y0) / cell) * 9 + (x - x0) / cell;
-        redraw();
-        return true;
-    }
-    if (y >= padY && y < padY + 26) {
-        const int16_t i = (x - (width() - padW * 10) / 2) / padW;
-        if (i >= 0 && i < 10)
-            sudokuPut(i < 9 ? i + 1 : 0);
+    pickPeer = friends[i];
+    if (pickKind == BATTLESHIP) {
+        setupFleet.randomize(rng);
+        setupFor = 1;
+        go(SETUP);
+    } else {
+        invite(CHESS_GAME, pickPeer, nullptr);
+        go(FRIEND);
     }
     return true;
 }
 
-void InkHUD::GamesApplet::sudokuPut(uint8_t v)
+void InkHUD::GamesApplet::renderInvite()
 {
-    if (sSel < 0 || s.sPuzzle[sSel] || s.sDone)
-        return;
-    s.sGrid[sSel] = v;
-    dirty = true;
-    if (memcmp(s.sGrid, s.sSolution, 81) == 0) {
-        addPlayTime();
-        s.sDone = true;
-        s.sSolved++;
-        sSel = -1;
-        save();
-        redraw(true);
-        return;
+    const MeshGame &g = mesh[s.slot];
+    drawGameHeader("Invite", nullptr);
+    const int16_t w = width();
+    setFont(fontMedium);
+    printWrapped(8, headerH() + 14, w - 16,
+                 peerName(g.peer) + " invites you to " + (g.kind == BATTLESHIP ? "Battleship" : "Chess"));
+    setFont(fontSmall);
+    printWrapped(8, headerH() + 18 + 3 * fontMedium.lineHeight(), w - 16,
+                 g.kind == BATTLESHIP ? "They fire first." : "They play white and move first.");
+    const int16_t by = height() - 70, bw = (w - 24) / 2;
+    for (uint8_t i = 0; i < 2; i++) {
+        const int16_t bx = 8 + i * (bw + 8);
+        drawRoundRect(bx, by, bw, 56, 6, BLACK);
+        drawRoundRect(bx + 1, by + 1, bw - 2, 54, 5, BLACK);
+        setFont(fontMedium);
+        printAt(bx + bw / 2, by + 28, i == 0 ? "Accept" : "Decline", CENTER, MIDDLE);
     }
-    redraw();
+}
+
+bool InkHUD::GamesApplet::touchInvite(int16_t x, int16_t y)
+{
+    if (headerZone(x, y) == 0) {
+        go(FRIEND);
+        return true;
+    }
+    const int16_t by = height() - 70, bw = (width() - 24) / 2;
+    if (y < by || y >= by + 56)
+        return true;
+    if (x < 8 + bw) {
+        if (mesh[s.slot].kind == BATTLESHIP) {
+            setupFleet.randomize(rng);
+            setupFor = 2;
+            go(SETUP, s.slot);
+        } else {
+            accept(s.slot, nullptr);
+            go(CHESS, s.slot);
+        }
+    } else if (x >= 16 + bw) {
+        decline(s.slot);
+        go(FRIEND);
+    }
+    return true;
+}
+
+void InkHUD::GamesApplet::renderRules()
+{
+    drawGameHeader("How to play", nullptr);
+    const int16_t w = width(), tile = 26;
+    int16_t y = headerH() + 10;
+    setFont(fontSmall);
+    printWrapped(8, y, w - 16, "Guess the 5-letter word in 6 tries. Type a word, then Enter (or tap your row).");
+    y += 3 * fontSmall.lineHeight() + 12;
+    // Examples of the three tile styles
+    for (uint8_t i = 0; i < 3; i++) {
+        const int16_t ty = y + i * (tile + 8);
+        if (i == 0) {
+            fillRect(8, ty, tile, tile, BLACK);
+            setTextColor(WHITE);
+        } else if (i == 1) {
+            drawRect(8, ty, tile, tile, BLACK);
+            hatchRegion(9, ty + 1, tile - 2, tile - 2, 3, BLACK);
+            fillRect(8 + tile / 4, ty + tile / 5, tile / 2, tile * 3 / 5, WHITE);
+        } else
+            drawRect(8, ty, tile, tile, BLACK);
+        setFont(fontMedium);
+        printAt(8 + tile / 2 + 1, ty + tile / 2 + 1, i == 0 ? "A" : i == 1 ? "B" : "C", CENTER, MIDDLE);
+        setTextColor(BLACK);
+        setFont(fontSmall);
+        printAt(16 + tile, ty + tile / 2, i == 0 ? "Solid: right letter, right spot" : i == 1 ? "Shaded: in the word, wrong spot" : "Plain: not in the word", LEFT, MIDDLE);
+    }
+    printAt(w / 2, height() - 4, "Tap to start  -  ? on the keyboard shows this again", CENTER, BOTTOM);
 }
 
 // ------------------------------------------------------------------ Minesweeper
@@ -568,7 +798,7 @@ void InkHUD::GamesApplet::renderMines()
         title = "Boom!";
     else
         title = std::string(mFlagMode ? "Flag: " : "Dig: ") + std::to_string(std::max(0, b.mines - b.flagCount())) + " left";
-    drawGameHeader(title.c_str());
+    drawGameHeader(title.c_str(), "New", !b.won && !b.lost, mFlagMode);
     int16_t x0, y0, cell;
     minesLayout(x0, y0, cell);
     setFont(cell >= (int16_t)fontMedium.lineHeight() + 4 ? fontMedium : fontSmall);
@@ -582,7 +812,6 @@ void InkHUD::GamesApplet::renderMines()
                 printThick(x + cell / 2 + 1, y + cell / 2 + 1, std::string(1, (char)('0' + n)), 1, 1);
             continue;
         }
-        const bool showMine = (b.lost || b.won) && (c & Mines::MINE);
         if (b.lost && (int16_t)i == b.boom) {
             fillRect(x + 1, y + 1, cell - 1, cell - 1, BLACK);
             fillCircle(x + cell / 2, y + cell / 2, cell / 4, WHITE);
@@ -599,7 +828,7 @@ void InkHUD::GamesApplet::renderMines()
             }
             continue;
         }
-        if (showMine) {
+        if ((b.lost || b.won) && (c & Mines::MINE)) {
             fillCircle(x + cell / 2, y + cell / 2, cell / 4, BLACK);
             continue;
         }
@@ -623,7 +852,7 @@ bool InkHUD::GamesApplet::touchMines(int16_t x, int16_t y, bool longPress)
     if (zone >= 0 && longPress)
         return false;
     if (zone == 0) {
-        open(LIST);
+        go(SOLO);
         return true;
     }
     if (zone == 2) {
@@ -656,24 +885,18 @@ bool InkHUD::GamesApplet::touchMines(int16_t x, int16_t y, bool longPress)
         b.dig(i, rng);
     dirty = true;
     if (b.won || b.lost) {
-        minesFinished();
+        addPlayTime();
+        if (b.won)
+            s.mWins++;
+        mFlagMode = false;
+        save();
         redraw(true);
     } else
         redraw();
     return true;
 }
 
-void InkHUD::GamesApplet::minesFinished()
-{
-    addPlayTime();
-    if (s.mBoard.won)
-        s.mWins++;
-    mFlagMode = false;
-    dirty = true;
-    save();
-}
-
-// ------------------------------------------------------------------ Word game
+// ------------------------------------------------------------------ Words
 
 void InkHUD::GamesApplet::newWords()
 {
@@ -723,7 +946,7 @@ void InkHUD::GamesApplet::renderWords()
         for (uint8_t i = 0; i < Words::LEN; i++)
             title += (char)toupper((unsigned char)answer[i]);
     } else
-        title = "Guess " + std::to_string(s.wCount + 1) + " of 6";
+        title = "Guess " + std::to_string(s.wCount + 1) + " of 6  (?)";
     drawGameHeader(title.c_str());
 
     int16_t x0, y0, tile, stripY;
@@ -785,7 +1008,11 @@ bool InkHUD::GamesApplet::touchWords(int16_t x, int16_t y)
 {
     const int8_t zone = headerZone(x, y);
     if (zone == 0) {
-        open(LIST);
+        go(SOLO);
+        return true;
+    }
+    if (zone == 1) {
+        go(RULES);
         return true;
     }
     if (zone == 2) {
@@ -793,7 +1020,7 @@ bool InkHUD::GamesApplet::touchWords(int16_t x, int16_t y)
         redraw(true);
         return true;
     }
-    if (zone >= 0 || s.wDone)
+    if (s.wDone)
         return true;
     int16_t x0, y0, tile, stripY;
     wordsLayout(x0, y0, tile, stripY);

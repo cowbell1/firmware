@@ -23,7 +23,8 @@ class Notification
         NOTIFICATION_MESSAGE_BROADCAST,
         NOTIFICATION_MESSAGE_DIRECT,
         NOTIFICATION_BATTERY,
-        NOTIFICATION_GEOFENCE
+        NOTIFICATION_GEOFENCE,
+        NOTIFICATION_GAME // An invite or move in a game with a friend (text set by the Games applet)
     } type;
 
     uint32_t timestamp;
@@ -42,6 +43,7 @@ class Notification
     char geofenceName[sizeof(meshtastic_Waypoint::name)];
     uint32_t geofenceWaypointId;
     bool geofenceEntered;
+    char gameText[64];
 };
 
 } // namespace NicheGraphics::InkHUD

@@ -1,6 +1,6 @@
 #pragma once
 
-// Game rules for the Games applet: Sudoku, Minesweeper and the five-letter word game.
+// Game rules for the Games applet: Minesweeper, the five-letter word game and Battleship (chess: Chess.h).
 // Plain C++ with no hardware or drawing dependencies, so it can be checked on its own.
 
 #include <cstdint>
@@ -22,120 +22,6 @@ struct Rng {
     }
     uint32_t below(uint32_t n) { return n ? next() % n : 0; }
 };
-
-// ------------------------------------------------------------------ Sudoku
-
-namespace Sudoku
-{
-// Cells are 0..80, row-major. Values 0 = empty, 1..9
-inline bool canPlace(const uint8_t *g, uint8_t cell, uint8_t v)
-{
-    const uint8_t r = cell / 9, c = cell % 9, br = r / 3 * 3, bc = c / 3 * 3;
-    for (uint8_t i = 0; i < 9; i++) {
-        if (g[r * 9 + i] == v || g[i * 9 + c] == v)
-            return false;
-        if (g[(br + i / 3) * 9 + bc + i % 3] == v)
-            return false;
-    }
-    return true;
-}
-
-// Fill the empty cells. Shuffled digit order gives a random full grid from an empty one
-inline bool fill(uint8_t *g, Rng &rng)
-{
-    for (uint8_t cell = 0; cell < 81; cell++) {
-        if (g[cell])
-            continue;
-        uint8_t order[9];
-        for (uint8_t i = 0; i < 9; i++)
-            order[i] = i + 1;
-        for (uint8_t i = 8; i > 0; i--) {
-            const uint8_t j = rng.below(i + 1), t = order[i];
-            order[i] = order[j];
-            order[j] = t;
-        }
-        for (uint8_t v : order) {
-            if (canPlace(g, cell, v)) {
-                g[cell] = v;
-                if (fill(g, rng))
-                    return true;
-                g[cell] = 0;
-            }
-        }
-        return false;
-    }
-    return true;
-}
-
-// Number of solutions, stopping at `limit`. Tries the most constrained cell first, so it stays quick
-inline uint8_t countSolutions(uint8_t *g, uint8_t limit)
-{
-    int best = -1, bestCount = 10;
-    for (uint8_t cell = 0; cell < 81; cell++) {
-        if (g[cell])
-            continue;
-        int n = 0;
-        for (uint8_t v = 1; v <= 9; v++)
-            n += canPlace(g, cell, v);
-        if (n < bestCount) {
-            bestCount = n;
-            best = cell;
-            if (n == 0)
-                return 0;
-        }
-    }
-    if (best < 0)
-        return 1;
-    uint8_t total = 0;
-    for (uint8_t v = 1; v <= 9 && total < limit; v++) {
-        if (canPlace(g, best, v)) {
-            g[best] = v;
-            total += countSolutions(g, limit - total);
-            g[best] = 0;
-        }
-    }
-    return total;
-}
-
-// A puzzle with exactly one solution, keeping about `givens` clues (fewer clues = harder)
-inline void generate(uint8_t *puzzle, uint8_t *solution, uint8_t givens, Rng &rng)
-{
-    memset(solution, 0, 81);
-    fill(solution, rng);
-    memcpy(puzzle, solution, 81);
-    uint8_t order[81];
-    for (uint8_t i = 0; i < 81; i++)
-        order[i] = i;
-    for (uint8_t i = 80; i > 0; i--) {
-        const uint8_t j = rng.below(i + 1), t = order[i];
-        order[i] = order[j];
-        order[j] = t;
-    }
-    uint8_t left = 81;
-    for (uint8_t i = 0; i < 81 && left > givens; i++) {
-        const uint8_t cell = order[i], keep = puzzle[cell];
-        puzzle[cell] = 0;
-        uint8_t work[81];
-        memcpy(work, puzzle, 81);
-        if (countSolutions(work, 2) != 1)
-            puzzle[cell] = keep; // Removing it would allow a second answer
-        else
-            left--;
-    }
-}
-
-// Does this filled-in value clash with another cell in its row, column or box?
-inline bool conflicts(const uint8_t *g, uint8_t cell)
-{
-    const uint8_t v = g[cell];
-    if (!v)
-        return false;
-    uint8_t copy[81];
-    memcpy(copy, g, 81);
-    copy[cell] = 0;
-    return !canPlace(copy, cell, v);
-}
-} // namespace Sudoku
 
 // ------------------------------------------------------------------ Minesweeper
 
@@ -270,6 +156,228 @@ struct Board {
     }
 };
 } // namespace Mines
+
+// ------------------------------------------------------------------ Battleship
+
+namespace Battle
+{
+constexpr uint8_t N = 10;   // 10 x 10 waters
+constexpr uint8_t SHIPS = 5;
+constexpr uint8_t LENGTH[SHIPS] = {5, 4, 3, 3, 2};
+inline const char *shipName(uint8_t id)
+{
+    static const char *const names[SHIPS] = {"Carrier", "Battleship", "Cruiser", "Submarine", "Destroyer"};
+    return id < SHIPS ? names[id] : "ship";
+}
+
+// Where each ship lies: bow square and direction (0 across, 1 down)
+struct Placement {
+    uint8_t x = 0, y = 0, down = 0;
+};
+
+struct Fleet {
+    Placement ship[SHIPS];
+    uint8_t cell[N * N] = {}; // 0 = water, 1..5 = ship id + 1
+    uint8_t hits[N * N] = {}; // Squares the other side has fired at
+    uint64_t salt = 0;        // Keeps the fingerprint from giving the layout away
+
+    bool fits(uint8_t id, const Placement &p) const
+    {
+        for (uint8_t i = 0; i < LENGTH[id]; i++) {
+            const uint8_t x = p.x + (p.down ? 0 : i), y = p.y + (p.down ? i : 0);
+            if (x >= N || y >= N || cell[y * N + x])
+                return false;
+        }
+        return true;
+    }
+
+    void put(uint8_t id, const Placement &p)
+    {
+        ship[id] = p;
+        for (uint8_t i = 0; i < LENGTH[id]; i++)
+            cell[(p.y + (p.down ? i : 0)) * N + p.x + (p.down ? 0 : i)] = id + 1;
+    }
+
+    void randomize(Rng &rng)
+    {
+        memset(cell, 0, sizeof(cell));
+        memset(hits, 0, sizeof(hits));
+        for (uint8_t id = 0; id < SHIPS; id++) {
+            Placement p;
+            do {
+                p.down = rng.below(2);
+                p.x = rng.below(N);
+                p.y = rng.below(N);
+            } while (!fits(id, p));
+            put(id, p);
+        }
+        salt = ((uint64_t)rng.next() << 32) | rng.next();
+    }
+
+    // Rebuild from placements (a revealed layout). False if they overlap or run off the board
+    bool rebuild(const Placement *ps)
+    {
+        memset(cell, 0, sizeof(cell));
+        for (uint8_t id = 0; id < SHIPS; id++) {
+            if (!fits(id, ps[id]))
+                return false;
+            put(id, ps[id]);
+        }
+        return true;
+    }
+
+    bool sunk(uint8_t id) const
+    {
+        const Placement &p = ship[id];
+        for (uint8_t i = 0; i < LENGTH[id]; i++)
+            if (!hits[(p.y + (p.down ? i : 0)) * N + p.x + (p.down ? 0 : i)])
+                return false;
+        return true;
+    }
+
+    bool allSunk() const
+    {
+        for (uint8_t id = 0; id < SHIPS; id++)
+            if (!sunk(id))
+                return false;
+        return true;
+    }
+
+    // FNV-1a over the layout and the salt: sent at the start, checked against the layout revealed at the end
+    uint64_t fingerprint() const
+    {
+        uint64_t h = 1469598103934665603ull;
+        auto mix = [&](uint8_t b) {
+            h ^= b;
+            h *= 1099511628211ull;
+        };
+        for (uint8_t id = 0; id < SHIPS; id++) {
+            mix(ship[id].x);
+            mix(ship[id].y);
+            mix(ship[id].down);
+        }
+        for (uint8_t i = 0; i < 8; i++)
+            mix((uint8_t)(salt >> (8 * i)));
+        return h;
+    }
+};
+
+enum Outcome : uint8_t { NO_SHOT = 0, MISS = 1, HIT = 2, SUNK = 3 };
+
+struct ShotResult {
+    Outcome outcome = NO_SHOT;
+    uint8_t ship = 0; // Which ship, when sunk
+    Placement where;  // Where it lay, when sunk
+    bool lastShip = false;
+};
+
+// Take a shot at this fleet
+inline ShotResult receive(Fleet &f, uint8_t square)
+{
+    ShotResult r;
+    if (square >= N * N)
+        return r;
+    f.hits[square] = 1;
+    const uint8_t id = f.cell[square];
+    if (!id) {
+        r.outcome = MISS;
+        return r;
+    }
+    r.ship = id - 1;
+    if (f.sunk(r.ship)) {
+        r.outcome = SUNK;
+        r.where = f.ship[r.ship];
+        r.lastShip = f.allSunk();
+    } else
+        r.outcome = HIT;
+    return r;
+}
+
+// What we know about the other side's waters
+enum Mark : uint8_t { UNKNOWN = 0, SPLASH = 1, STRUCK = 2, WRECK = 3 };
+
+struct Chart {
+    uint8_t mark[N * N] = {};
+    uint8_t sunkMask = 0; // Ships known sunk
+
+    void record(uint8_t square, const ShotResult &r)
+    {
+        if (square >= N * N)
+            return;
+        mark[square] = r.outcome == MISS ? SPLASH : STRUCK;
+        if (r.outcome == SUNK) {
+            sunkMask |= 1 << r.ship;
+            for (uint8_t i = 0; i < LENGTH[r.ship]; i++) {
+                const uint8_t x = r.where.x + (r.where.down ? 0 : i), y = r.where.y + (r.where.down ? i : 0);
+                if (x < N && y < N)
+                    mark[y * N + x] = WRECK;
+            }
+        }
+    }
+
+    uint8_t shipsLeft() const
+    {
+        uint8_t n = 0;
+        for (uint8_t id = 0; id < SHIPS; id++)
+            n += (sunkMask >> id) & 1 ? 0 : 1;
+        return n;
+    }
+};
+
+// The computer's next shot: count every way the remaining ships could lie; ways through a hit we haven't
+// finished off count for much more. Fire at the busiest square
+inline uint8_t aim(const Chart &c, Rng &rng)
+{
+    uint16_t score[N * N] = {};
+    for (uint8_t id = 0; id < SHIPS; id++) {
+        if ((c.sunkMask >> id) & 1)
+            continue;
+        for (uint8_t down = 0; down < 2; down++)
+            for (uint8_t y = 0; y < N; y++)
+                for (uint8_t x = 0; x < N; x++) {
+                    uint8_t struck = 0;
+                    bool ok = true;
+                    for (uint8_t i = 0; i < LENGTH[id] && ok; i++) {
+                        const uint8_t cx = x + (down ? 0 : i), cy = y + (down ? i : 0);
+                        if (cx >= N || cy >= N) {
+                            ok = false;
+                            break;
+                        }
+                        const uint8_t m = c.mark[cy * N + cx];
+                        if (m == SPLASH || m == WRECK)
+                            ok = false;
+                        else if (m == STRUCK)
+                            struck++;
+                    }
+                    if (!ok)
+                        continue;
+                    const uint16_t w = struck ? 40 * struck : 1;
+                    for (uint8_t i = 0; i < LENGTH[id]; i++) {
+                        const uint8_t sq = (y + (down ? i : 0)) * N + x + (down ? 0 : i);
+                        if (c.mark[sq] == UNKNOWN)
+                            score[sq] += w;
+                    }
+                }
+    }
+    uint16_t best = 0, ties = 0;
+    uint8_t pickSq = 0;
+    for (uint8_t sq = 0; sq < N * N; sq++) {
+        if (c.mark[sq] != UNKNOWN)
+            continue;
+        if (score[sq] > best) {
+            best = score[sq];
+            pickSq = sq;
+            ties = 1;
+        } else if (score[sq] == best && rng.below(++ties) == 0)
+            pickSq = sq;
+    }
+    if (!best) // Nothing scores (shouldn't happen): any open square
+        for (uint8_t sq = 0; sq < N * N; sq++)
+            if (c.mark[sq] == UNKNOWN)
+                return sq;
+    return pickSq;
+}
+} // namespace Battle
 
 // ------------------------------------------------------------------ Word game
 
