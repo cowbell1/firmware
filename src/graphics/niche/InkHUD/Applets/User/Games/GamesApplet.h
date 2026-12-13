@@ -44,7 +44,7 @@ class GamesApplet : public Applet, public SinglePortModule, public concurrency::
     int32_t runOnce() override;
 
   private:
-    enum Screen : uint8_t { TOP, SOLO, FRIEND, PICK, INVITE, SETUP, BATTLE, CHESS, MINES, WORDS, RULES };
+    enum Screen : uint8_t { MAIN, SOLO, FRIEND, PICK, INVITE, SETUP, BATTLE, CHESS, MINES, WORDS, RULES };
     enum Kind : uint8_t { NO_GAME = 0, BATTLESHIP = 1, CHESS_GAME = 2 };
 
     // A game with a friend
@@ -84,7 +84,7 @@ class GamesApplet : public Applet, public SinglePortModule, public concurrency::
 
     // Everything kept between sessions (FlashData "games": solo; "meshgames": with friends)
     struct Saved {
-        uint8_t screen = TOP;
+        uint8_t screen = MAIN;
         int8_t slot = -1; // Which game with a friend is open, or -1 for solo
         // Minesweeper
         bool mActive = false;

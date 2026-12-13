@@ -488,7 +488,7 @@ void InkHUD::GamesApplet::renderSolo()
 bool InkHUD::GamesApplet::touchSolo(int16_t x, int16_t y)
 {
     if (headerZone(x, y) == 0) {
-        go(TOP);
+        go(MAIN);
         return true;
     }
     switch (listIndexAt(y, 4, true)) {
@@ -524,10 +524,10 @@ bool InkHUD::GamesApplet::touchSolo(int16_t x, int16_t y)
 std::string InkHUD::GamesApplet::peerName(uint32_t node)
 {
     const meshtastic_NodeInfoLite *n = nodeDB->getMeshNode(node);
-    if (n && n->has_user && n->user.long_name[0]) {
-        std::string name = n->user.long_name;
+    if (n && n->long_name[0]) {
+        std::string name = n->long_name;
         if (name.size() > 14)
-            name = n->user.short_name[0] ? std::string(n->user.short_name) : name.substr(0, 14);
+            name = n->short_name[0] ? std::string(n->short_name) : name.substr(0, 14);
         return parse(name);
     }
     char buf[12];
@@ -589,7 +589,7 @@ void InkHUD::GamesApplet::renderFriend()
 bool InkHUD::GamesApplet::touchFriend(int16_t x, int16_t y)
 {
     if (headerZone(x, y) == 0) {
-        go(TOP);
+        go(MAIN);
         return true;
     }
     uint8_t n = 2;
