@@ -14,16 +14,16 @@ on:
     inputs:
       bbox:
         description: Area to cover, W,S,E,N in degrees
-        default: "-93.50,30.08,-93.05,31.22"
+        default: "-93.50,30.05,-93.00,30.40"
       zooms:
         description: Zoom levels, from-to
-        default: "10-16"
+        default: "10-17"
       region:
         description: Geofabrik extract containing the area
         default: "north-america/us/louisiana"
       previews:
         description: "Previews in the log: zoom,lat,lon separated by spaces"
-        default: "10,30.65,-93.25 13,31.140,-93.262 15,31.1425,-93.2610 13,30.215,-93.215 15,30.226,-93.217 16,30.2265,-93.2175 14,30.846,-93.289"
+        default: "10,30.22,-93.25 13,30.215,-93.215 15,30.236,-93.377 14,30.300,-93.190 16,30.2265,-93.2175 17,30.2265,-93.2175 17,30.1795,-93.2050"
 
 permissions:
   contents: read
@@ -46,7 +46,7 @@ jobs:
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
       - name: OpenStreetMap extract
         env:
-          BBOX: ${{ inputs.bbox || '-93.50,30.08,-93.05,31.22' }}
+          BBOX: ${{ inputs.bbox || '-93.50,30.05,-93.00,30.40' }}
           REGION: ${{ inputs.region || 'north-america/us/louisiana' }}
         run: |
           set -e
@@ -60,8 +60,8 @@ jobs:
           ls -la area.geojsonseq
       - name: Render tiles
         env:
-          BBOX: ${{ inputs.bbox || '-93.50,30.08,-93.05,31.22' }}
-          ZOOMS: ${{ inputs.zooms || '10-16' }}
+          BBOX: ${{ inputs.bbox || '-93.50,30.05,-93.00,30.40' }}
+          ZOOMS: ${{ inputs.zooms || '10-17' }}
         run: |
           set -e
           echo "$ZOOMS" | grep -Eq '^[0-9]+-[0-9]+$' || { echo "bad zooms"; exit 1; }
@@ -69,7 +69,7 @@ jobs:
           python3 -I bin/inkhud_map_tiles.py render --geojson area.geojsonseq --bbox="$BBOX" --zooms "$ZOOMS" --out sd/Map/MapTile.bin
       - name: Previews (read back the way the firmware reads them)
         env:
-          PREVIEWS: ${{ inputs.previews || '10,30.65,-93.25 13,31.140,-93.262 15,31.1425,-93.2610 13,30.215,-93.215 15,30.226,-93.217 16,30.2265,-93.2175 14,30.846,-93.289' }}
+          PREVIEWS: ${{ inputs.previews || '10,30.22,-93.25 13,30.215,-93.215 15,30.236,-93.377 14,30.300,-93.190 16,30.2265,-93.2175 17,30.2265,-93.2175 17,30.1795,-93.2050' }}
         run: |
           set -e
           i=0
