@@ -12,6 +12,10 @@ on:
       pio_env:
         required: true
         type: string
+      boot_name:
+        required: false
+        type: string
+        default: ""
     secrets:
       MEMBROWSE_API_KEY:
         required: false
@@ -29,6 +33,19 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+
+      - uses: actions/setup-python@v7
+        if: inputs.boot_name != ''
+        with:
+          python-version: "3.14"
+
+      - name: InkHUD boot image
+        if: inputs.boot_name != ''
+        env:
+          BOOT_NAME: ${{ inputs.boot_name }}
+        run: |
+          pip install pillow
+          python3 bin/inkhud_boot.py "$BOOT_NAME"
 
       - name: Build ${{ inputs.platform }}
         id: build

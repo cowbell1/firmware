@@ -22,6 +22,13 @@ on:
           - stm32
         description: Choose an arch to limit the search, or 'all' to search all architectures.
         default: all
+      boot_name:
+        type: choice
+        options:
+          - colt
+          - pat
+        description: InkHUD boot image (bin/inkhud_boot/NAME.png)
+        default: colt
 
 permissions: read-all
 
@@ -98,6 +105,7 @@ jobs:
       version: ${{ needs.version.outputs.long }}
       pio_env: ${{ inputs.target }}
       platform: ${{ needs.find-targets.outputs.arch }}
+      boot_name: ${{ inputs.boot_name }}
 
   gather-artifacts:
     permissions:
