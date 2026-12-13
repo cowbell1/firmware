@@ -91,7 +91,7 @@ class TDeckProInkHUDInput : public Observer<const InputEvent *>
                     hud->touchLongPress(x, y);
             } else if (typing)
                 hud->freeTextDone();
-            else
+            else if (!keyToApplet('\r')) // Enter: the screen you're on first (submitting a word guess)
                 hud->longpress();
             break;
         case INPUT_BROKER_BACK:

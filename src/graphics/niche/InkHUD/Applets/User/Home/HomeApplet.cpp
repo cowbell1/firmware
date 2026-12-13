@@ -26,7 +26,7 @@ const InkHUD::HomeApplet::Button InkHUD::HomeApplet::buttons[8] = {
     {"Chat", "Channel 0", "Channel 0"}, {"DMs", "DMs", "DMs"},
     {"Nodes", "Nodes", "Nodes"},            {"Friends", "Friends", "Friends"},
     {"Map", "Positions", "Positions"},      {"Recent", "Recents List", "Recents List"},
-    {"Apps", nullptr, "Apps"},              {"Menu", nullptr, "Menu"},
+    {"Games", "Games", "Games"},            {"Menu", nullptr, "Menu"},
 };
 
 #ifdef ARCH_ESP32

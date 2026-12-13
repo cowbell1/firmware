@@ -13,6 +13,7 @@
 #include "graphics/niche/InkHUD/Applets/User/AllMessage/AllMessageApplet.h"
 #include "graphics/niche/InkHUD/Applets/User/Conversations/ConversationsApplet.h"
 #include "graphics/niche/InkHUD/Applets/User/FavoritesMap/FavoritesMapApplet.h"
+#include "graphics/niche/InkHUD/Applets/User/Games/GamesApplet.h"
 #include "graphics/niche/InkHUD/Applets/User/Heard/HeardApplet.h"
 #include "graphics/niche/InkHUD/Applets/User/Home/HomeApplet.h"
 #include "graphics/niche/InkHUD/Applets/User/Nodes/NodesApplet.h"
@@ -74,12 +75,15 @@ void setupNicheGraphics()
                       false); // Activated, not autoshown. Opened at boot, and by the nav bar's home button
     inkhud->addApplet("Favorites Map", new InkHUD::FavoritesMapApplet, false,
                       false); // Not Active, not autoshown
+    inkhud->addApplet("Games", new InkHUD::GamesApplet, true,
+                      false); // Activated, not autoshown. Opened from the home screen
 
     inkhud->begin();
-    // Saved settings from older firmware don't know the Nodes and Friends screens yet: switch them on
+    // Saved settings from older firmware don't know the Nodes, Friends and Games screens yet: switch them on
     for (uint8_t i = 0; i < inkhud->userApplets.size(); i++) {
         InkHUD::Applet *a = inkhud->userApplets.at(i);
-        if (a && (strcmp(a->name, "Nodes") == 0 || strcmp(a->name, "Friends") == 0 || strcmp(a->name, "Home") == 0) &&
+        if (a && (strcmp(a->name, "Nodes") == 0 || strcmp(a->name, "Friends") == 0 || strcmp(a->name, "Home") == 0 ||
+                  strcmp(a->name, "Games") == 0) &&
             !a->isActive()) {
             settings.userApplets.active[i] = true;
             a->activate();
