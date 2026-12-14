@@ -2,6 +2,8 @@
 
 #include "./GamesApplet.h"
 
+#include "graphics/niche/InkHUD/SystemApplet.h"
+
 #include "./WordList.h"
 #include "NodeDB.h"
 #include "graphics/niche/InkHUD/Tile.h"
