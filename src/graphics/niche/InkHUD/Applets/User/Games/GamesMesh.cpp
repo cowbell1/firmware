@@ -231,6 +231,11 @@ void InkHUD::GamesApplet::finish(MeshGame &g, uint8_t outcome)
     g.outcome = outcome;
     g.myTurn = false;
     meshDirty = true;
+    const uint8_t chess = g.kind == CHESS_GAME ? 2 : 0;
+    if (outcome == MeshGame::WON || outcome == MeshGame::THEY_RESIGNED)
+        celebrate(chess, g.id);
+    else if (outcome == MeshGame::LOST)
+        celebrate(chess + 1, g.id);
 }
 
 void InkHUD::GamesApplet::meshFire(int8_t slot, uint8_t square)

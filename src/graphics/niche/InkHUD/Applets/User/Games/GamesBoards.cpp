@@ -276,6 +276,7 @@ void InkHUD::GamesApplet::soloFire(uint8_t square)
     if (r.lastShip) {
         s.bState = 3;
         s.bWins++;
+        celebrate(0, 0);
         save();
         redraw(true);
         return;
@@ -299,6 +300,7 @@ void InkHUD::GamesApplet::soloFire(uint8_t square)
     s.bLastTheirs[1] = t.ship;
     if (t.lastShip) {
         s.bState = 4;
+        celebrate(1, 0);
         save();
         redraw(true);
         return;
@@ -536,8 +538,11 @@ void InkHUD::GamesApplet::chessAfterMove()
 {
     const Chess::Result r = Chess::result(s.cPos);
     if (r != Chess::PLAYING) {
-        if ((r == Chess::WHITE_MATES && s.cColor > 0) || (r == Chess::BLACK_MATES && s.cColor < 0))
+        if ((r == Chess::WHITE_MATES && s.cColor > 0) || (r == Chess::BLACK_MATES && s.cColor < 0)) {
             s.cWins++;
+            celebrate(2, 0);
+        } else if (r == Chess::WHITE_MATES || r == Chess::BLACK_MATES)
+            celebrate(3, 0);
         dirty = true;
         save();
         redraw(true);

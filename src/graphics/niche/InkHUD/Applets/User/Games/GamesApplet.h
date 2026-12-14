@@ -160,6 +160,10 @@ class GamesApplet : public Applet, public SinglePortModule, public concurrency::
     int16_t edgeR();
     std::string fit(const std::string &text, int16_t w);
     void drawButton(int16_t x, int16_t y, int16_t w, int16_t h, const char *label);
+    int8_t splash = -1;    // Win or loss screen waiting to be seen (0 Battleship win, 1 loss, 2 Chess win, 3 loss)
+    uint32_t splashId = 0; // Which game it belongs to: the mesh game's id, or 0 for the solo game
+    void celebrate(uint8_t image, uint32_t id);
+    bool splashShowing();
     int16_t hdrBackR = 30, hdrRightL = 30000, hdrRightR = 30000; // Header button edges, from the last draw
     void drawGameHeader(const char *title, const char *right = "New", bool midButton = false, bool midOn = false);
     int8_t headerZone(int16_t x, int16_t y); // 0 back, 1 middle, 2 right, -1 not in header

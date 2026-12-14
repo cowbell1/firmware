@@ -4,6 +4,7 @@
 
 #include "graphics/niche/InkHUD/SystemApplet.h"
 
+#include "./Splash.h"
 #include "./WordList.h"
 #include "NodeDB.h"
 #include "graphics/niche/InkHUD/Tile.h"
@@ -167,9 +168,30 @@ bool InkHUD::GamesApplet::approveNotification(Notification &n)
     return n.type != Notification::Type::NOTIFICATION_GAME;
 }
 
+void InkHUD::GamesApplet::celebrate(uint8_t image, uint32_t id)
+{
+    splash = image;
+    splashId = id;
+}
+
+// The win or loss screen, shown once over the finished board it belongs to
+bool InkHUD::GamesApplet::splashShowing()
+{
+    if (splash < 0 || (s.screen != BATTLE && s.screen != CHESS) || (s.screen == CHESS) != (splash >= 2))
+        return false;
+    return splashId == 0 ? s.slot < 0 : s.slot >= 0 && mesh[s.slot].id == splashId;
+}
+
 void InkHUD::GamesApplet::onRender(bool full)
 {
     (void)full;
+    if (splashShowing()) {
+        static const uint8_t *const IMAGES[4] = {BATTLE_WIN, BATTLE_LOSS, CHESS_WIN, CHESS_LOSS};
+        fillRect(0, 0, width(), height(), BLACK);
+        drawBitmap(((int16_t)width() - SPLASH_W) / 2, ((int16_t)height() - SPLASH_H) / 2, IMAGES[splash], SPLASH_W, SPLASH_H,
+                   WHITE);
+        return;
+    }
     switch (s.screen) {
     case SOLO:
         renderSolo();
@@ -217,6 +239,11 @@ bool InkHUD::GamesApplet::onTouchPoint(uint16_t x, uint16_t y, bool longPress)
         return false;
     if (longPress && s.screen != MINES)
         return false; // Long-press keeps its usual meaning (menu); Minesweeper uses it to flag
+    if (splashShowing()) { // Any tap returns to the finished board
+        splash = -1;
+        redraw(true);
+        return true;
+    }
     switch (s.screen) {
     case SOLO:
         return touchSolo(lx, ly);
@@ -248,6 +275,11 @@ bool InkHUD::GamesApplet::onTouchPoint(uint16_t x, uint16_t y, bool longPress)
 
 bool InkHUD::GamesApplet::onKeyChar(char c)
 {
+    if (splashShowing()) {
+        splash = -1;
+        redraw(true);
+        return true;
+    }
     switch (s.screen) {
     case MINES:
         if (tolower((unsigned char)c) == 'f' || c == ' ') {
