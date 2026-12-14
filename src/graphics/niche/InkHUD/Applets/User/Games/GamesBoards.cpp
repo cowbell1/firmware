@@ -113,10 +113,7 @@ void InkHUD::GamesApplet::renderSetup()
     const char *go = setupFor == 1 ? "Send invite" : setupFor == 2 ? "Ready" : "Start";
     for (uint8_t i = 0; i < 2; i++) {
         const int16_t bx = 8 + i * (bw + 8);
-        drawRoundRect(bx, by, bw, bh, 6, BLACK);
-        drawRoundRect(bx + 1, by + 1, bw - 2, bh - 2, 5, BLACK);
-        setFont(fontMedium);
-        printAt(bx + bw / 2, by + bh / 2, i == 0 ? "Shuffle" : go, CENTER, MIDDLE);
+        drawButton(bx, by, bw, bh, i == 0 ? "Shuffle" : go);
     }
 }
 
@@ -164,8 +161,8 @@ void InkHUD::GamesApplet::renderBattle()
     MeshGame *g = solo ? nullptr : &mesh[s.slot];
     const Battle::Fleet &mine = solo ? s.bMine : g->fleet;
     const Battle::Chart &theirs = solo ? s.bChart : g->chart;
-    const char *right = solo ? "New" : g->state == MeshGame::OVER ? "Close" : confirmResign ? "Sure?" : "Resign";
-    drawGameHeader(showMyFleet ? "Your fleet" : "Their waters", right, true, false);
+    const char *right = solo ? "New" : g->state == MeshGame::OVER ? "Close" : confirmResign ? "Sure?" : "Quit";
+    drawGameHeader(showMyFleet ? "My fleet" : "Targets", right, true, false);
     int16_t x0, y0, cell;
     battleLayout(x0, y0, cell);
     if (showMyFleet)
@@ -188,15 +185,16 @@ void InkHUD::GamesApplet::renderBattle()
         line2 = shotText("You", g->lastMine, false);
         line3 = shotText(them.c_str(), g->lastTheirs, true);
         if (g->state == MeshGame::OVER && g->check)
-            line3 = g->check == 1 ? "Their fleet matched its fingerprint" : "Their fleet did NOT match - moved ships?";
+            line3 = g->check == 1 ? "Fleet check: matches the start" : "Fleet check: FAILED - ships moved?";
     }
     setFont(fontSmall);
     int16_t ly = y0 + cell * Battle::N + 5;
-    printAt(4, ly, line1, LEFT, TOP);
+    const int16_t lx = edgeL() + 2, lw = edgeR() - lx - 2;
+    printAt(lx, ly, fit(line1, lw), LEFT, TOP);
     ly += fontSmall.lineHeight();
-    printAt(4, ly, line2, LEFT, TOP);
+    printAt(lx, ly, fit(line2, lw), LEFT, TOP);
     ly += fontSmall.lineHeight();
-    printAt(4, ly, line3, LEFT, TOP);
+    printAt(lx, ly, fit(line3, lw), LEFT, TOP);
     if (choosingLevel)
         drawLevelChooser();
 }
@@ -406,8 +404,8 @@ void InkHUD::GamesApplet::renderChess()
     const bool solo = s.slot < 0;
     const Chess::Position &p = chessPos();
     const int8_t me = chessColor();
-    std::string title = solo ? std::string("T-Deck (") + LEVEL_NAMES[s.cLevel] + ")" : peerName(mesh[s.slot].peer);
-    const char *right = solo ? "New" : mesh[s.slot].state == MeshGame::OVER ? "Close" : confirmResign ? "Sure?" : "Resign";
+    std::string title = solo ? std::string("Chess: ") + LEVEL_NAMES[s.cLevel] : peerName(mesh[s.slot].peer);
+    const char *right = solo ? "New" : mesh[s.slot].state == MeshGame::OVER ? "Close" : confirmResign ? "Sure?" : "Quit";
     drawGameHeader(title.c_str(), right);
     int16_t x0, y0, cell;
     chessLayout(x0, y0, cell);
@@ -450,12 +448,13 @@ void InkHUD::GamesApplet::renderChess()
     drawRect(x0 - 1, y0 - 1, cell * 8 + 2, cell * 8 + 2, BLACK);
     setFont(fontSmall);
     int16_t ly = y0 + cell * 8 + 4;
-    printAt(4, ly, chessStatus(), LEFT, TOP);
+    const int16_t lx = edgeL() + 2, lw = edgeR() - lx - 2;
+    printAt(lx, ly, fit(chessStatus(), lw), LEFT, TOP);
     ly += fontSmall.lineHeight();
     std::string info = std::string("You play ") + (me > 0 ? "white" : "black");
     if (hasLast)
         info += "  -  last: " + squareName(last.from) + "-" + squareName(last.to);
-    printAt(4, ly, info, LEFT, TOP);
+    printAt(lx, ly, fit(info, lw), LEFT, TOP);
     if (choosingLevel)
         drawLevelChooser();
 }

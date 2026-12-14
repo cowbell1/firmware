@@ -303,42 +303,102 @@ uint16_t InkHUD::GamesApplet::headerH()
     return fontSmall.lineHeight() + 10;
 }
 
+// Usable width: the panel's outermost columns sit under the bezel
+int16_t InkHUD::GamesApplet::edgeL()
+{
+    const int16_t in = inkhud->sideInset - getTile()->getLeft();
+    return in > 0 ? in : 0;
+}
+
+int16_t InkHUD::GamesApplet::edgeR()
+{
+    const int16_t r = inkhud->width() - inkhud->sideInset - getTile()->getLeft();
+    return r < (int16_t)width() ? r : (int16_t)width();
+}
+
+// Shorten text to fit a width, marking the cut
+std::string InkHUD::GamesApplet::fit(const std::string &text, int16_t w)
+{
+    if ((int16_t)getTextWidth(text) <= w)
+        return text;
+    std::string cut = text;
+    while (!cut.empty() && (int16_t)getTextWidth(cut + "..") > w)
+        cut.pop_back();
+    return cut + "..";
+}
+
+// A framed button, its label in the larger font when it fits
+void InkHUD::GamesApplet::drawButton(int16_t x, int16_t y, int16_t w, int16_t h, const char *label)
+{
+    drawRoundRect(x, y, w, h, 6, BLACK);
+    drawRoundRect(x + 1, y + 1, w - 2, h - 2, 5, BLACK);
+    setFont(fontMedium);
+    if ((int16_t)getTextWidth(label) > w - 10 || (int16_t)fontMedium.lineHeight() > h - 4)
+        setFont(fontSmall);
+    printAt(x + w / 2, y + h / 2, fit(label, w - 8), CENTER, MIDDLE);
+}
+
+// Header: back arrow at the left, an optional button at the right (kept clear of the battery), title between
 void InkHUD::GamesApplet::drawGameHeader(const char *title, const char *right, bool midButton, bool midOn)
 {
-    const int16_t w = width(), hh = headerH();
+    const int16_t hh = headerH(), L = edgeL() + 1;
+    int16_t R = edgeR() - 2;
+    if (settings->optionalFeatures.batteryIcon) {
+        Applet *battery = inkhud->getSystemApplet("BatteryIcon");
+        if (battery) {
+            const int16_t b = battery->getTile()->getLeft() - getTile()->getLeft() - 4;
+            if (b < R)
+                R = b;
+        }
+    }
     setFont(fontSmall);
-    drawRoundRect(1, 1, 50, hh - 4, 4, BLACK);
-    printAt(26, hh / 2 - 1, "< Back", CENTER, MIDDLE);
+
+    // Back: a chevron
+    const int16_t bw = 26, cy = (hh - 3) / 2 + 1;
+    drawRoundRect(L, 1, bw, hh - 4, 4, BLACK);
+    for (int8_t t = 0; t < 2; t++) {
+        drawLine(L + bw / 2 + 3 + t, cy - 6, L + bw / 2 - 3 + t, cy, BLACK);
+        drawLine(L + bw / 2 - 3 + t, cy, L + bw / 2 + 3 + t, cy + 6, BLACK);
+    }
+    hdrBackR = L + bw + 2;
+
+    int16_t midR = R;
+    hdrRightL = hdrRightR = 30000;
     if (right) {
+        const int16_t rw = getTextWidth(right) + 12, rx = R - rw;
         const bool alarm = confirmResign && strcmp(right, "Sure?") == 0;
         if (alarm)
-            fillRoundRect(w - 46, 1, 45, hh - 4, 4, BLACK);
+            fillRoundRect(rx, 1, rw, hh - 4, 4, BLACK);
         else
-            drawRoundRect(w - 46, 1, 45, hh - 4, 4, BLACK);
+            drawRoundRect(rx, 1, rw, hh - 4, 4, BLACK);
         setTextColor(alarm ? WHITE : BLACK);
-        printAt(w - 23, hh / 2 - 1, right, CENTER, MIDDLE);
+        printAt(rx + rw / 2, hh / 2 - 1, right, CENTER, MIDDLE);
         setTextColor(BLACK);
+        hdrRightL = rx - 2;
+        hdrRightR = R + 2;
+        midR = rx - 3;
     }
+    const int16_t midL = L + bw + 3;
     if (midButton && !notice) {
         if (midOn)
-            fillRoundRect(54, 1, w - 103, hh - 4, 4, BLACK);
+            fillRoundRect(midL, 1, midR - midL, hh - 4, 4, BLACK);
         else
-            drawRoundRect(54, 1, w - 103, hh - 4, 4, BLACK);
+            drawRoundRect(midL, 1, midR - midL, hh - 4, 4, BLACK);
         setTextColor(midOn ? WHITE : BLACK);
     }
-    printAt(w / 2 + 2, hh / 2 - 1, notice ? notice : title, CENTER, MIDDLE);
+    printAt((midL + midR) / 2, hh / 2 - 1, fit(notice ? notice : title, midR - midL - 8), CENTER, MIDDLE);
     setTextColor(BLACK);
-    drawLine(0, hh - 1, w - 1, hh - 1, BLACK);
+    drawLine(0, hh - 1, width() - 1, hh - 1, BLACK);
 }
 
 int8_t InkHUD::GamesApplet::headerZone(int16_t x, int16_t y)
 {
     if (y >= headerH())
         return -1;
-    if (x < 52)
+    if (x < hdrBackR)
         return 0;
-    if (x >= width() - 47)
-        return 2;
+    if (x >= hdrRightL)
+        return x <= hdrRightR ? 2 : -1; // Not the battery
     return 1;
 }
 
@@ -554,9 +614,9 @@ std::string InkHUD::GamesApplet::meshStatus(const MeshGame &g)
         case MeshGame::DRAW:
             return "Draw";
         case MeshGame::DECLINED:
-            return who + " declined";
+            return "They declined";
         case MeshGame::THEY_RESIGNED:
-            return who + " resigned - you won";
+            return "They resigned - you won";
         case MeshGame::I_RESIGNED:
             return "You resigned";
         default:
@@ -615,7 +675,7 @@ bool InkHUD::GamesApplet::touchFriend(int16_t x, int16_t y)
     if (g.state == MeshGame::INVITE_IN)
         go(INVITE, slot);
     else if (g.state == MeshGame::INVITE_OUT) {
-        notice = g.outAcked ? "Waiting for an answer" : "Still sending...";
+        notice = g.outAcked ? "Waiting for reply" : "Sending...";
         redraw();
     } else if (g.outcome == MeshGame::DECLINED || g.outcome == MeshGame::CANCELLED) {
         g = MeshGame(); // Nothing to look at: clear it
@@ -702,10 +762,7 @@ void InkHUD::GamesApplet::renderInvite()
     const int16_t by = height() - 70, bw = (w - 24) / 2;
     for (uint8_t i = 0; i < 2; i++) {
         const int16_t bx = 8 + i * (bw + 8);
-        drawRoundRect(bx, by, bw, 56, 6, BLACK);
-        drawRoundRect(bx + 1, by + 1, bw - 2, 54, 5, BLACK);
-        setFont(fontMedium);
-        printAt(bx + bw / 2, by + 28, i == 0 ? "Accept" : "Decline", CENTER, MIDDLE);
+        drawButton(bx, by, bw, 56, i == 0 ? "Accept" : "Decline");
     }
 }
 
@@ -946,7 +1003,7 @@ void InkHUD::GamesApplet::renderWords()
         for (uint8_t i = 0; i < Words::LEN; i++)
             title += (char)toupper((unsigned char)answer[i]);
     } else
-        title = "Guess " + std::to_string(s.wCount + 1) + " of 6  (?)";
+        title = "Guess " + std::to_string(s.wCount + 1) + "/6  (?)";
     drawGameHeader(title.c_str());
 
     int16_t x0, y0, tile, stripY;

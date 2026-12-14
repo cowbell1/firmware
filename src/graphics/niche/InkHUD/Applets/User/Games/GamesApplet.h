@@ -156,6 +156,11 @@ class GamesApplet : public Applet, public SinglePortModule, public concurrency::
 
     // Layout helpers
     uint16_t headerH();
+    int16_t edgeL();
+    int16_t edgeR();
+    std::string fit(const std::string &text, int16_t w);
+    void drawButton(int16_t x, int16_t y, int16_t w, int16_t h, const char *label);
+    int16_t hdrBackR = 30, hdrRightL = 30000, hdrRightR = 30000; // Header button edges, from the last draw
     void drawGameHeader(const char *title, const char *right = "New", bool midButton = false, bool midOn = false);
     int8_t headerZone(int16_t x, int16_t y); // 0 back, 1 middle, 2 right, -1 not in header
     void drawLevelChooser();

@@ -40,7 +40,7 @@ namespace
 constexpr uint8_t MAGIC = 0xC9;
 constexpr uint8_t VERSION = 1;
 constexpr uint8_t HEADER = 10;
-enum PacketKind : uint8_t { INVITE = 1, ACCEPT = 2, DECLINE = 3, MOVE = 4, RESIGN = 5, ACK = 6, REVEAL = 7 };
+enum PacketKind : uint8_t { P_INVITE = 1, P_ACCEPT = 2, P_DECLINE = 3, P_MOVE = 4, P_RESIGN = 5, P_ACK = 6, P_REVEAL = 7 };
 constexpr uint8_t REVEAL_LEN = Battle::SHIPS * 3 + 8;
 constexpr uint8_t MAX_RESENDS = 40;
 
@@ -158,7 +158,7 @@ void InkHUD::GamesApplet::send(int8_t slot, uint8_t kind, const uint8_t *payload
 
 void InkHUD::GamesApplet::sendAck(uint32_t to, uint8_t kind, uint32_t id, uint16_t seq)
 {
-    uint8_t b[HEADER] = {MAGIC, VERSION, ACK, kind};
+    uint8_t b[HEADER] = {MAGIC, VERSION, P_ACK, kind};
     put32(b + 4, id);
     put16(b + 8, seq);
     sendRaw(to, b, HEADER);
@@ -186,7 +186,7 @@ void InkHUD::GamesApplet::invite(uint8_t kind, uint32_t peer, const Battle::Flee
         g.pos.reset();
         g.myColor = 1;
     }
-    send(slot, INVITE, payload, len);
+    send(slot, P_INVITE, payload, len);
 }
 
 void InkHUD::GamesApplet::accept(int8_t slot, const Battle::Fleet *fleet)
@@ -206,12 +206,12 @@ void InkHUD::GamesApplet::accept(int8_t slot, const Battle::Fleet *fleet)
         g.pos.reset();
         g.myColor = -1;
     }
-    send(slot, ACCEPT, payload, len);
+    send(slot, P_ACCEPT, payload, len);
 }
 
 void InkHUD::GamesApplet::decline(int8_t slot)
 {
-    send(slot, DECLINE, nullptr, 0);
+    send(slot, P_DECLINE, nullptr, 0);
     mesh[slot].state = MeshGame::OVER;
     mesh[slot].outcome = MeshGame::CANCELLED; // Kept (hidden from nothing) only until the decline is delivered
     meshDirty = true;
@@ -220,7 +220,7 @@ void InkHUD::GamesApplet::decline(int8_t slot)
 
 void InkHUD::GamesApplet::resign(int8_t slot)
 {
-    send(slot, RESIGN, nullptr, 0);
+    send(slot, P_RESIGN, nullptr, 0);
     finish(mesh[slot], MeshGame::I_RESIGNED);
     saveMesh();
 }
@@ -240,7 +240,7 @@ void InkHUD::GamesApplet::meshFire(int8_t slot, uint8_t square)
     g.owed = Battle::ShotResult();
     g.pendingShot = square;
     g.myTurn = false;
-    send(slot, MOVE, p, sizeof(p));
+    send(slot, P_MOVE, p, sizeof(p));
     redraw();
 }
 
@@ -257,7 +257,7 @@ void InkHUD::GamesApplet::meshChessMove(int8_t slot, const Chess::Move &m)
     else if (r != Chess::PLAYING)
         finish(g, MeshGame::DRAW);
     const uint8_t p[3] = {m.from, m.to, (uint8_t)m.promo};
-    send(slot, MOVE, p, sizeof(p));
+    send(slot, P_MOVE, p, sizeof(p));
     redraw(g.state == MeshGame::OVER);
 }
 
@@ -317,7 +317,7 @@ ProcessMessage InkHUD::GamesApplet::handleReceived(const meshtastic_MeshPacket &
     if (slot >= 0 && mesh[slot].peer != from)
         return ProcessMessage::STOP;
 
-    if (kind == ACK) {
+    if (kind == P_ACK) {
         if (slot >= 0 && seq == mesh[slot].seqOut && !mesh[slot].outAcked) {
             MeshGame &g = mesh[slot];
             g.outAcked = true;
@@ -330,11 +330,11 @@ ProcessMessage InkHUD::GamesApplet::handleReceived(const meshtastic_MeshPacket &
         return ProcessMessage::STOP;
     }
 
-    if (kind == INVITE) {
+    if (kind == P_INVITE) {
         if (slot < 0) {
             slot = freeSlot();
             if (slot < 0) { // No room: say no
-                uint8_t d[HEADER] = {MAGIC, VERSION, DECLINE, game};
+                uint8_t d[HEADER] = {MAGIC, VERSION, P_DECLINE, game};
                 put32(d + 4, id);
                 put16(d + 8, 1);
                 sendRaw(from, d, HEADER);
@@ -367,7 +367,7 @@ ProcessMessage InkHUD::GamesApplet::handleReceived(const meshtastic_MeshPacket &
     meshDirty = true;
 
     switch (kind) {
-    case ACCEPT:
+    case P_ACCEPT:
         if (g.state == MeshGame::INVITE_OUT) {
             g.state = MeshGame::PLAYING;
             g.myTurn = true;
@@ -377,7 +377,7 @@ ProcessMessage InkHUD::GamesApplet::handleReceived(const meshtastic_MeshPacket &
             tell(who + " accepted " + gameName(g.kind) + " - your move", slot);
         }
         break;
-    case DECLINE:
+    case P_DECLINE:
         if (g.state == MeshGame::INVITE_OUT) {
             finish(g, MeshGame::DECLINED);
             g.outAcked = true;
@@ -387,20 +387,20 @@ ProcessMessage InkHUD::GamesApplet::handleReceived(const meshtastic_MeshPacket &
             redraw();
         }
         break;
-    case RESIGN:
+    case P_RESIGN:
         if (g.state == MeshGame::PLAYING) {
             finish(g, MeshGame::THEY_RESIGNED);
             g.outAcked = true;
             tell(who + " resigned " + gameName(g.kind) + " - you win", slot);
         }
         break;
-    case REVEAL:
+    case P_REVEAL:
         if (g.kind == BATTLESHIP && len >= REVEAL_LEN) {
             verifyReveal(g, pay);
             redraw();
         }
         break;
-    case MOVE:
+    case P_MOVE:
         if (g.state != MeshGame::PLAYING)
             break;
         g.outAcked = true; // Their move means they have ours
@@ -448,7 +448,7 @@ ProcessMessage InkHUD::GamesApplet::handleReceived(const meshtastic_MeshPacket &
                     finish(g, MeshGame::WON);
                     uint8_t mine[REVEAL_LEN];
                     putReveal(mine, g.fleet);
-                    send(slot, REVEAL, mine, sizeof(mine)); // So they can check us too
+                    send(slot, P_REVEAL, mine, sizeof(mine)); // So they can check us too
                     tell("You sank " + who + "'s fleet!", slot);
                     break;
                 }
@@ -463,7 +463,7 @@ ProcessMessage InkHUD::GamesApplet::handleReceived(const meshtastic_MeshPacket &
                     finish(g, MeshGame::LOST);
                     uint8_t p[7 + REVEAL_LEN] = {r.outcome, r.ship, r.where.x, r.where.y, r.where.down, 1, 0xFF};
                     putReveal(p + 7, g.fleet);
-                    send(slot, MOVE, p, sizeof(p));
+                    send(slot, P_MOVE, p, sizeof(p));
                     tell(who + " sank your fleet", slot);
                     break;
                 }
